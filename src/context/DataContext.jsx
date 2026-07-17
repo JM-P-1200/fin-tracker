@@ -1,0 +1,93 @@
+import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react'
+import { supabase } from '../lib/supabase'
+import { useAuth } from './AuthContext'
+
+const DataContext = createContext(null)
+
+const sum = (rows, pick = (r) => r.amount) =>
+  rows.reduce((acc, r) => acc + (Number(pick(r)) || 0), 0)
+
+export function DataProvider({ children }) {
+  const { session } = useAuth()
+  const userId = session?.user?.id
+  const [state, setState] = useState({
+    loading: true,
+    error: null,
+    transactions: [],
+    receipts: [],
+    people: [],
+    handouts: [],
+    personExpenses: [],
+  })
+
+  const refresh = useCallback(async () => {
+    if (!userId) return
+    setState((s) => ({ ...s, loading: true, error: null }))
+    try {
+      const [transactions, receipts, people, handouts, personExpenses] = await Promise.all([
+        supabase.from('transactions').select('*').order('date', { ascending: false }).order('created_at', { ascending: false }),
+        supabase.from('receipts').select('*').order('receipt_date', { ascending: false }),
+        supabase.from('people').select('*').order('name'),
+        supabase.from('handouts').select('*').order('date', { ascending: false }),
+        supabase.from('person_expenses').select('*').order('date', { ascending: false }),
+      ])
+      const firstError = [transactions, receipts, people, handouts, personExpenses]
+        .find((r) => r.error)?.error
+      if (firstError) throw firstError
+      setState({
+        loading: false,
+        error: null,
+        transactions: transactions.data,
+        receipts: receipts.data,
+        people: people.data,
+        handouts: handouts.data,
+        personExpenses: personExpenses.data,
+      })
+    } catch (err) {
+      setState((s) => ({ ...s, loading: false, error: err.message || 'Failed to load data' }))
+    }
+  }, [userId])
+
+  useEffect(() => {
+    refresh()
+  }, [refresh])
+
+  const totals = useMemo(() => {
+    const { transactions, handouts, personExpenses } = state
+    const cashIn = sum(transactions.filter((t) => t.type === 'cash_in'))
+    const personalExpenses = sum(transactions.filter((t) => t.type === 'expense'))
+    const adjustments = sum(transactions.filter((t) => t.type === 'adjustment'))
+    const totalHandedOut = sum(handouts)
+    const totalPersonExpenses = sum(personExpenses)
+    const moneyOnHand = cashIn + adjustments - personalExpenses - totalHandedOut
+
+    // Per-person: given, spent, balance still on their hands
+    const perPerson = state.people.map((p) => {
+      const given = sum(handouts.filter((h) => h.person_id === p.id))
+      const spent = sum(personExpenses.filter((e) => e.person_id === p.id))
+      return { ...p, given, spent, balance: given - spent }
+    })
+    const totalPersonBalances = sum(perPerson, (p) => p.balance)
+
+    return {
+      cashIn,
+      adjustments,
+      personalExpenses,
+      totalHandedOut,
+      totalPersonExpenses,
+      totalPersonBalances,
+      moneyOnHand,
+      // Feature 4 tally: everything the cash-in should account for.
+      totalExpenses: personalExpenses + totalPersonExpenses,
+      accountedFor: moneyOnHand + personalExpenses + totalPersonExpenses + totalPersonBalances,
+      perPerson,
+    }
+  }, [state])
+
+  const value = { ...state, totals, refresh, userId }
+  return <DataContext.Provider value={value}>{children}</DataContext.Provider>
+}
+
+export function useData() {
+  return useContext(DataContext)
+}

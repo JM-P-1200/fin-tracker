@@ -1,0 +1,198 @@
+import { useState } from 'react'
+import { Link, useNavigate, useParams } from 'react-router-dom'
+import { supabase } from '../lib/supabase'
+import { useData } from '../context/DataContext'
+import { formatMoney, formatDate, todayISO, DEFAULT_CATEGORIES } from '../lib/format'
+import { StatTile } from '../components/charts'
+import {
+  PageHeader, Card, Button, Field, inputClass, Modal, EmptyState, ErrorNote,
+} from '../components/ui'
+
+export default function PersonDetailPage() {
+  const { id } = useParams()
+  const navigate = useNavigate()
+  const { totals, handouts, personExpenses, refresh, userId } = useData()
+  const person = totals.perPerson.find((p) => p.id === id)
+  const [error, setError] = useState(null)
+  const [addingExpense, setAddingExpense] = useState(false)
+  const [form, setForm] = useState({
+    amount: '', date: todayISO(), category: DEFAULT_CATEGORIES[0], description: '',
+  })
+  const [busy, setBusy] = useState(false)
+
+  if (!person) {
+    return (
+      <EmptyState>
+        Person not found. <Link to="/people" className="underline">Back to People</Link>
+      </EmptyState>
+    )
+  }
+
+  const personHandouts = handouts.filter((h) => h.person_id === id)
+  const personSpends = personExpenses.filter((e) => e.person_id === id)
+
+  const history = [
+    ...personHandouts.map((h) => ({ ...h, kind: 'handout' })),
+    ...personSpends.map((e) => ({ ...e, kind: 'expense' })),
+  ].sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0))
+
+  async function addExpense(e) {
+    e.preventDefault()
+    setBusy(true)
+    setError(null)
+    const { error: err } = await supabase.from('person_expenses').insert({
+      user_id: userId,
+      person_id: id,
+      amount: Number(form.amount),
+      date: form.date,
+      category: form.category,
+      description: form.description.trim() || null,
+    })
+    setBusy(false)
+    if (err) return setError(err.message)
+    setAddingExpense(false)
+    setForm({ amount: '', date: todayISO(), category: DEFAULT_CATEGORIES[0], description: '' })
+    refresh()
+  }
+
+  async function removeEntry(entry) {
+    if (!window.confirm('Delete this entry?')) return
+    const table = entry.kind === 'handout' ? 'handouts' : 'person_expenses'
+    const { error: err } = await supabase.from(table).delete().eq('id', entry.id)
+    if (err) return setError(err.message)
+    refresh()
+  }
+
+  async function removePerson() {
+    if (!window.confirm(`Delete ${person.name} and all their handouts and expenses?`)) return
+    const { error: err } = await supabase.from('people').delete().eq('id', id)
+    if (err) return setError(err.message)
+    navigate('/people')
+    refresh()
+  }
+
+  return (
+    <div>
+      <PageHeader
+        title={person.name}
+        subtitle={person.note || 'Handout and spending history.'}
+        action={
+          <div className="flex gap-2">
+            <Button onClick={() => setAddingExpense(true)}>+ Record their expense</Button>
+            <Button variant="danger" onClick={removePerson}>Delete person</Button>
+          </div>
+        }
+      />
+      <ErrorNote>{error}</ErrorNote>
+
+      <div className="grid gap-4 sm:grid-cols-3">
+        <StatTile label="Total given" value={person.given} support="All money handed over" />
+        <StatTile label="Total spent" value={person.spent} support="What they've used so far" />
+        <StatTile
+          label="Balance on their hands"
+          value={person.balance}
+          negative={person.balance < 0}
+          support={person.balance < 0 ? 'They spent more than given!' : 'Unspent money they hold'}
+        />
+      </div>
+
+      <Card className="mt-6 overflow-x-auto p-0">
+        {history.length === 0 ? (
+          <p className="p-6 text-center text-sm text-stone-500">
+            Nothing recorded yet. Give money from the People page, or record an expense here.
+          </p>
+        ) : (
+          <table className="w-full text-sm">
+            <thead>
+              <tr className="border-b border-stone-200 text-left text-xs text-stone-500 uppercase">
+                <th className="p-3 font-medium">Date</th>
+                <th className="p-3 font-medium">Type</th>
+                <th className="p-3 font-medium">Details</th>
+                <th className="p-3 text-right font-medium">Amount</th>
+                <th className="p-3" />
+              </tr>
+            </thead>
+            <tbody>
+              {history.map((entry) => (
+                <tr key={`${entry.kind}-${entry.id}`} className="border-b border-stone-100 last:border-0">
+                  <td className="p-3 whitespace-nowrap">{formatDate(entry.date)}</td>
+                  <td className="p-3">
+                    {entry.kind === 'handout' ? (
+                      <span className="rounded-full bg-green-100 px-2 py-0.5 text-xs font-medium text-green-800">
+                        Received
+                      </span>
+                    ) : (
+                      <span className="rounded-full bg-stone-200 px-2 py-0.5 text-xs font-medium text-stone-700">
+                        Spent{entry.category ? ` · ${entry.category}` : ''}
+                      </span>
+                    )}
+                  </td>
+                  <td className="p-3 text-stone-600">
+                    {entry.kind === 'handout' ? entry.note || '—' : entry.description || '—'}
+                  </td>
+                  <td
+                    className={`p-3 text-right font-medium tabular-nums ${
+                      entry.kind === 'handout' ? 'text-green-800' : ''
+                    }`}
+                  >
+                    {entry.kind === 'handout' ? '+' : '−'}
+                    {formatMoney(entry.amount)}
+                  </td>
+                  <td className="p-3 text-right">
+                    <button
+                      onClick={() => removeEntry(entry)}
+                      className="text-red-700 underline-offset-2 hover:underline"
+                    >
+                      Delete
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </Card>
+
+      {addingExpense && (
+        <Modal title={`Record ${person.name}'s expense`} onClose={() => setAddingExpense(false)}>
+          <form onSubmit={addExpense} className="space-y-3">
+            <Field label="Amount">
+              <input
+                type="number" step="0.01" min="0.01" required className={inputClass}
+                value={form.amount}
+                onChange={(e) => setForm({ ...form, amount: e.target.value })}
+              />
+            </Field>
+            <Field label="Date">
+              <input
+                type="date" className={inputClass} value={form.date}
+                onChange={(e) => setForm({ ...form, date: e.target.value })}
+              />
+            </Field>
+            <Field label="Category">
+              <select
+                className={inputClass} value={form.category}
+                onChange={(e) => setForm({ ...form, category: e.target.value })}
+              >
+                {DEFAULT_CATEGORIES.map((c) => <option key={c}>{c}</option>)}
+              </select>
+            </Field>
+            <Field label="What was it for? (optional)">
+              <input
+                className={inputClass} value={form.description}
+                onChange={(e) => setForm({ ...form, description: e.target.value })}
+                placeholder="e.g. market — vegetables and rice"
+              />
+            </Field>
+            <div className="flex justify-end gap-2 pt-2">
+              <Button variant="secondary" type="button" onClick={() => setAddingExpense(false)}>
+                Cancel
+              </Button>
+              <Button type="submit" disabled={busy}>{busy ? 'Saving…' : 'Save expense'}</Button>
+            </div>
+          </form>
+        </Modal>
+      )}
+    </div>
+  )
+}

@@ -1,0 +1,21 @@
+@import "tailwindcss";
+
+/* Chart palette (dataviz reference palette, light mode).
+   Charts read these roles instead of raw hex so the theme swaps in one place. */
+:root {
+  --viz-surface: #fcfcfb;
+  --viz-ink: #0b0b0b;
+  --viz-ink-secondary: #52514e;
+  --viz-ink-muted: #898781;
+  --viz-grid: #e1e0d9;
+  --viz-baseline: #c3c2b7;
+  --viz-series-1: #2a78d6; /* blue — single-series magnitude */
+  --viz-series-1-soft: #cde2fb;
+  --viz-good: #006300;
+  --viz-critical: #d03b3b;
+}
+
+body {
+  @apply bg-stone-100 text-stone-900 antialiased;
+  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+}
