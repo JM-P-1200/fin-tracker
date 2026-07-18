@@ -13,6 +13,9 @@ export default function PeoplePage() {
   const [adding, setAdding] = useState(false)
   const [name, setName] = useState('')
   const [note, setNote] = useState('')
+  const [accountEmail, setAccountEmail] = useState('')
+  const [enableAccess, setEnableAccess] = useState(false)
+  const [managing, setManaging] = useState(null)
   const [handoutFor, setHandoutFor] = useState(null) // person row
   const [amount, setAmount] = useState('')
   const [date, setDate] = useState(todayISO())
@@ -25,12 +28,36 @@ export default function PeoplePage() {
     setError(null)
     const { error: err } = await supabase
       .from('people')
-      .insert({ user_id: userId, name: name.trim(), note: note.trim() || null })
+      .insert({
+        user_id: userId,
+        name: name.trim(),
+        note: note.trim() || null,
+        account_email: enableAccess ? accountEmail.trim().toLowerCase() : null,
+        access_enabled: enableAccess,
+      })
     setBusy(false)
     if (err) return setError(err.message)
     setAdding(false)
     setName('')
     setNote('')
+    setAccountEmail('')
+    setEnableAccess(false)
+    refresh()
+  }
+
+  async function saveAccess(e) {
+    e.preventDefault()
+    setBusy(true)
+    setError(null)
+    const email = managing.access_enabled ? managing.account_email?.trim().toLowerCase() : null
+    const { error: err } = await supabase.from('people').update({
+      account_email: email || null,
+      access_enabled: Boolean(email && managing.access_enabled),
+      account_user_id: email === managing.originalEmail ? managing.account_user_id : null,
+    }).eq('id', managing.id)
+    setBusy(false)
+    if (err) return setError(err.message)
+    setManaging(null)
     refresh()
   }
 
@@ -103,6 +130,12 @@ export default function PeoplePage() {
               >
                 View history →
               </Link>
+              <button
+                onClick={() => setManaging({ ...p, originalEmail: p.account_email })}
+                className="ml-3 text-sm text-sky-700 underline-offset-2 hover:underline"
+              >
+                Manage access
+              </button>
             </Card>
           ))}
         </div>
@@ -128,6 +161,26 @@ export default function PeoplePage() {
                 placeholder="e.g. weekly market budget"
               />
             </Field>
+            <label className="flex items-center gap-2 rounded-lg border border-stone-200 p-3 text-sm">
+              <input
+                type="checkbox"
+                checked={enableAccess}
+                onChange={(e) => setEnableAccess(e.target.checked)}
+              />
+              Let this person access their own expenses and balance
+            </label>
+            {enableAccess && (
+              <Field label="Their account email">
+                <input
+                  type="email"
+                  required
+                  className={inputClass}
+                  value={accountEmail}
+                  onChange={(e) => setAccountEmail(e.target.value)}
+                  placeholder="person@example.com"
+                />
+              </Field>
+            )}
             <div className="flex justify-end gap-2 pt-2">
               <Button variant="secondary" type="button" onClick={() => setAdding(false)}>
                 Cancel
@@ -135,6 +188,43 @@ export default function PeoplePage() {
               <Button type="submit" disabled={busy}>
                 {busy ? 'Saving…' : 'Add person'}
               </Button>
+            </div>
+          </form>
+        </Modal>
+      )}
+
+      {managing && (
+        <Modal title={`Account access · ${managing.name}`} onClose={() => setManaging(null)}>
+          <form onSubmit={saveAccess} className="space-y-3">
+            <label className="flex items-center gap-2 rounded-lg border border-stone-200 p-3 text-sm">
+              <input
+                type="checkbox"
+                checked={managing.access_enabled}
+                onChange={(e) => setManaging({ ...managing, access_enabled: e.target.checked })}
+              />
+              Access enabled
+            </label>
+            {managing.access_enabled && (
+              <Field label="Account email">
+                <input
+                  type="email"
+                  required
+                  className={inputClass}
+                  value={managing.account_email || ''}
+                  onChange={(e) => setManaging({ ...managing, account_email: e.target.value })}
+                />
+              </Field>
+            )}
+            <div className="rounded-lg bg-sky-50 p-3 text-xs leading-5 text-sky-900">
+              Ask this person to open the Fin Tracker login page and create an account with this exact email.
+              Their account will automatically open a private view of only their balance and expenses.
+            </div>
+            {managing.account_user_id && (
+              <p className="text-xs font-medium text-green-700">Account linked successfully.</p>
+            )}
+            <div className="flex justify-end gap-2 pt-2">
+              <Button variant="secondary" type="button" onClick={() => setManaging(null)}>Cancel</Button>
+              <Button type="submit" disabled={busy}>{busy ? 'Saving…' : 'Save access'}</Button>
             </div>
           </form>
         </Modal>

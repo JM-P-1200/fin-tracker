@@ -7,16 +7,19 @@ import { StatTile } from '../components/charts'
 import {
   PageHeader, Card, Button, Field, inputClass, Modal, EmptyState, ErrorNote,
 } from '../components/ui'
+import CategoryFields, {
+  categoryFormDefaults, cleanSubcategories, resolveCategory,
+} from '../components/CategoryFields'
 
 export default function PersonDetailPage() {
   const { id } = useParams()
   const navigate = useNavigate()
-  const { totals, handouts, personExpenses, refresh, userId } = useData()
+  const { totals, handouts, personExpenses, refresh, ownerUserId, isManagedUser } = useData()
   const person = totals.perPerson.find((p) => p.id === id)
   const [error, setError] = useState(null)
   const [addingExpense, setAddingExpense] = useState(false)
   const [form, setForm] = useState({
-    amount: '', date: todayISO(), category: DEFAULT_CATEGORIES[0], description: '',
+    amount: '', date: todayISO(), description: '', ...categoryFormDefaults(DEFAULT_CATEGORIES[0]),
   })
   const [busy, setBusy] = useState(false)
 
@@ -41,17 +44,20 @@ export default function PersonDetailPage() {
     setBusy(true)
     setError(null)
     const { error: err } = await supabase.from('person_expenses').insert({
-      user_id: userId,
+      user_id: ownerUserId,
       person_id: id,
       amount: Number(form.amount),
       date: form.date,
-      category: form.category,
+      category: resolveCategory(form),
+      subcategories: cleanSubcategories(form),
       description: form.description.trim() || null,
     })
     setBusy(false)
     if (err) return setError(err.message)
     setAddingExpense(false)
-    setForm({ amount: '', date: todayISO(), category: DEFAULT_CATEGORIES[0], description: '' })
+    setForm({
+      amount: '', date: todayISO(), description: '', ...categoryFormDefaults(DEFAULT_CATEGORIES[0]),
+    })
     refresh()
   }
 
@@ -79,7 +85,7 @@ export default function PersonDetailPage() {
         action={
           <div className="flex gap-2">
             <Button onClick={() => setAddingExpense(true)}>+ Record their expense</Button>
-            <Button variant="danger" onClick={removePerson}>Delete person</Button>
+            {!isManagedUser && <Button variant="danger" onClick={removePerson}>Delete person</Button>}
           </div>
         }
       />
@@ -128,7 +134,10 @@ export default function PersonDetailPage() {
                     )}
                   </td>
                   <td className="p-3 text-stone-600">
-                    {entry.kind === 'handout' ? entry.note || '—' : entry.description || '—'}
+                    <div>{entry.kind === 'handout' ? entry.note || '—' : entry.description || '—'}</div>
+                    {entry.kind === 'expense' && entry.subcategories?.length > 0 && (
+                      <div className="mt-1 text-xs text-stone-400">{entry.subcategories.join(' · ')}</div>
+                    )}
                   </td>
                   <td
                     className={`p-3 text-right font-medium tabular-nums ${
@@ -139,12 +148,14 @@ export default function PersonDetailPage() {
                     {formatMoney(entry.amount)}
                   </td>
                   <td className="p-3 text-right">
-                    <button
-                      onClick={() => removeEntry(entry)}
-                      className="text-red-700 underline-offset-2 hover:underline"
-                    >
-                      Delete
-                    </button>
+                    {!isManagedUser && (
+                      <button
+                        onClick={() => removeEntry(entry)}
+                        className="text-red-700 underline-offset-2 hover:underline"
+                      >
+                        Delete
+                      </button>
+                    )}
                   </td>
                 </tr>
               ))}
@@ -169,14 +180,7 @@ export default function PersonDetailPage() {
                 onChange={(e) => setForm({ ...form, date: e.target.value })}
               />
             </Field>
-            <Field label="Category">
-              <select
-                className={inputClass} value={form.category}
-                onChange={(e) => setForm({ ...form, category: e.target.value })}
-              >
-                {DEFAULT_CATEGORIES.map((c) => <option key={c}>{c}</option>)}
-              </select>
-            </Field>
+            <CategoryFields value={form} onChange={setForm} />
             <Field label="What was it for? (optional)">
               <input
                 className={inputClass} value={form.description}

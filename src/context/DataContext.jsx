@@ -24,6 +24,10 @@ export function DataProvider({ children }) {
     if (!userId) return
     setState((s) => ({ ...s, loading: true, error: null }))
     try {
+      // Links invited people on first login when their auth email matches the
+      // access email assigned by the account owner. Older schemas may not have
+      // the function yet, so data loading remains the source of truth.
+      await supabase.rpc('link_my_person_access')
       const [transactions, receipts, people, handouts, personExpenses] = await Promise.all([
         supabase.from('transactions').select('*').order('date', { ascending: false }).order('created_at', { ascending: false }),
         supabase.from('receipts').select('*').order('receipt_date', { ascending: false }),
@@ -84,7 +88,18 @@ export function DataProvider({ children }) {
     }
   }, [state])
 
-  const value = { ...state, totals, refresh, userId }
+  const managedPerson = state.people.find(
+    (person) => person.account_user_id === userId && person.user_id !== userId,
+  ) || null
+  const value = {
+    ...state,
+    totals,
+    refresh,
+    userId,
+    managedPerson,
+    isManagedUser: Boolean(managedPerson),
+    ownerUserId: managedPerson?.user_id || userId,
+  }
   return <DataContext.Provider value={value}>{children}</DataContext.Provider>
 }
 

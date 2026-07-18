@@ -11,6 +11,9 @@ create table if not exists public.people (
   user_id     uuid not null references auth.users (id) on delete cascade,
   name        text not null,
   note        text,
+  account_email text,
+  account_user_id uuid references auth.users (id) on delete set null,
+  access_enabled boolean not null default false,
   created_at  timestamptz not null default now()
 );
 
@@ -22,6 +25,7 @@ create table if not exists public.receipts (
   receipt_date date,
   total        numeric(14, 2) not null default 0,
   category     text,
+  subcategories text[] not null default '{}',
   image_path   text,           -- path inside the "receipts" storage bucket
   items        jsonb not null default '[]'::jsonb,  -- [{ name, qty, price }]
   ocr_text     text,           -- raw OCR output kept for auditing
@@ -39,6 +43,7 @@ create table if not exists public.transactions (
   amount      numeric(14, 2) not null,
   description text,
   category    text,
+  subcategories text[] not null default '{}',
   date        date not null default current_date,
   receipt_id  uuid references public.receipts (id) on delete cascade,
   created_at  timestamptz not null default now()
@@ -63,6 +68,7 @@ create table if not exists public.person_expenses (
   amount      numeric(14, 2) not null check (amount > 0),
   description text,
   category    text,
+  subcategories text[] not null default '{}',
   date        date not null default current_date,
   created_at  timestamptz not null default now()
 );
@@ -73,6 +79,15 @@ create index if not exists idx_transactions_receipt on public.transactions (rece
 create index if not exists idx_handouts_user        on public.handouts (user_id, date);
 create index if not exists idx_person_expenses_user on public.person_expenses (user_id, date);
 create index if not exists idx_people_user          on public.people (user_id);
+-- Safe to re-run on projects created with an earlier version of this schema.
+alter table public.people add column if not exists account_email text;
+alter table public.people add column if not exists account_user_id uuid references auth.users (id) on delete set null;
+alter table public.people add column if not exists access_enabled boolean not null default false;
+alter table public.transactions add column if not exists subcategories text[] not null default '{}';
+alter table public.receipts add column if not exists subcategories text[] not null default '{}';
+alter table public.person_expenses add column if not exists subcategories text[] not null default '{}';
+create unique index if not exists idx_people_account_email
+  on public.people (lower(account_email)) where account_email is not null and access_enabled;
 
 -- ============================================================
 -- Row Level Security — every user sees only their own rows
@@ -104,6 +119,60 @@ begin
       'create policy "own rows delete" on public.%I for delete using (auth.uid() = user_id)', t);
   end loop;
 end $$;
+
+-- A person can see their own profile, handouts, and expenses. They can also
+-- record expenses against their own balance, but cannot see the owner's other data.
+drop policy if exists "linked person select" on public.people;
+create policy "linked person select" on public.people for select
+  using (access_enabled and account_user_id = auth.uid());
+
+drop policy if exists "linked person select" on public.handouts;
+create policy "linked person select" on public.handouts for select
+  using (exists (
+    select 1 from public.people p
+    where p.id = person_id and p.access_enabled and p.account_user_id = auth.uid()
+  ));
+
+drop policy if exists "linked person select" on public.person_expenses;
+create policy "linked person select" on public.person_expenses for select
+  using (exists (
+    select 1 from public.people p
+    where p.id = person_id and p.access_enabled and p.account_user_id = auth.uid()
+  ));
+
+drop policy if exists "linked person insert" on public.person_expenses;
+create policy "linked person insert" on public.person_expenses for insert
+  with check (exists (
+    select 1 from public.people p
+    where p.id = person_id
+      and p.user_id = person_expenses.user_id
+      and p.access_enabled
+      and p.account_user_id = auth.uid()
+  ));
+
+-- Called after login/signup. It links a person's auth account to the access
+-- email assigned by the owner without exposing any privileged key to the app.
+create or replace function public.link_my_person_access()
+returns integer
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare linked_count integer;
+begin
+  update public.people
+  set account_user_id = auth.uid()
+  where access_enabled
+    and account_email is not null
+    and lower(account_email) = lower(coalesce(auth.jwt() ->> 'email', ''))
+    and (account_user_id is null or account_user_id = auth.uid());
+  get diagnostics linked_count = row_count;
+  return linked_count;
+end;
+$$;
+
+revoke all on function public.link_my_person_access() from public;
+grant execute on function public.link_my_person_access() to authenticated;
 
 -- ============================================================
 -- Storage bucket for receipt images

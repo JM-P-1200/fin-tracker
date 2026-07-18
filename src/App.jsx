@@ -2,6 +2,7 @@ import { Navigate, Route, Routes } from 'react-router-dom'
 import { isSupabaseConfigured } from './lib/supabase'
 import { AuthProvider, useAuth } from './context/AuthContext'
 import { DataProvider } from './context/DataContext'
+import { useData } from './context/DataContext'
 import Layout from './components/Layout'
 import LoginPage from './pages/LoginPage'
 import DashboardPage from './pages/DashboardPage'
@@ -45,19 +46,32 @@ function AppRoutes() {
 
   return (
     <DataProvider>
-      <Layout>
-        <Routes>
-          <Route path="/" element={<DashboardPage />} />
-          <Route path="/receipts" element={<ReceiptsPage />} />
-          <Route path="/people" element={<PeoplePage />} />
-          <Route path="/people/:id" element={<PersonDetailPage />} />
-          <Route path="/transactions" element={<TransactionsPage />} />
-          <Route path="/import-export" element={<ImportExportPage />} />
-          <Route path="/coming-soon" element={<ComingSoonPage />} />
-          <Route path="*" element={<Navigate to="/" replace />} />
-        </Routes>
-      </Layout>
+      <AuthenticatedRoutes />
     </DataProvider>
+  )
+}
+
+function AuthenticatedRoutes() {
+  const { loading, isManagedUser, managedPerson } = useData()
+
+  if (loading) {
+    return <div className="flex min-h-screen items-center justify-center text-stone-500">Loading…</div>
+  }
+
+  const home = isManagedUser ? `/people/${managedPerson.id}` : '/'
+  return (
+    <Layout>
+      <Routes>
+        {!isManagedUser && <Route path="/" element={<DashboardPage />} />}
+        {!isManagedUser && <Route path="/receipts" element={<ReceiptsPage />} />}
+        {!isManagedUser && <Route path="/people" element={<PeoplePage />} />}
+        <Route path="/people/:id" element={<PersonDetailPage />} />
+        {!isManagedUser && <Route path="/transactions" element={<TransactionsPage />} />}
+        {!isManagedUser && <Route path="/import-export" element={<ImportExportPage />} />}
+        {!isManagedUser && <Route path="/coming-soon" element={<ComingSoonPage />} />}
+        <Route path="*" element={<Navigate to={home} replace />} />
+      </Routes>
+    </Layout>
   )
 }
 

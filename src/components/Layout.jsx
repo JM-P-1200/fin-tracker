@@ -15,7 +15,13 @@ const NAV = [
 
 export default function Layout({ children }) {
   const { session } = useAuth()
-  const { totals } = useData()
+  const { totals, isManagedUser, managedPerson } = useData()
+  const visibleNav = isManagedUser
+    ? [{ to: `/people/${managedPerson.id}`, label: 'My balance', icon: '💼', end: true }]
+    : NAV
+  const displayedBalance = isManagedUser
+    ? totals.perPerson.find((person) => person.id === managedPerson.id)?.balance || 0
+    : totals.moneyOnHand
 
   return (
     <div className="min-h-screen lg:flex">
@@ -27,15 +33,15 @@ export default function Layout({ children }) {
           </div>
           <div className="rounded-lg bg-stone-100 px-3 py-2 text-right lg:mt-4 lg:text-left">
             <div className="text-[11px] font-medium tracking-wide text-stone-500 uppercase">
-              Money on hand
+              {isManagedUser ? 'My money on hand' : 'Money on hand'}
             </div>
-            <div className={`text-lg font-semibold ${totals.moneyOnHand < 0 ? 'text-red-700' : ''}`}>
-              {formatMoney(totals.moneyOnHand)}
+            <div className={`text-lg font-semibold ${displayedBalance < 0 ? 'text-red-700' : ''}`}>
+              {formatMoney(displayedBalance)}
             </div>
           </div>
         </div>
         <nav className="flex gap-1 overflow-x-auto px-2 pb-2 lg:flex-col lg:pb-4">
-          {NAV.map((item) => (
+          {visibleNav.map((item) => (
             <NavLink
               key={item.to}
               to={item.to}

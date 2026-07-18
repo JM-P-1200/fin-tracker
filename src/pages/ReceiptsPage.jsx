@@ -6,12 +6,15 @@ import { formatMoney, formatDate, todayISO, DEFAULT_CATEGORIES } from '../lib/fo
 import {
   PageHeader, Card, Button, Field, inputClass, Modal, EmptyState, ErrorNote,
 } from '../components/ui'
+import CategoryFields, {
+  categoryFormDefaults, cleanSubcategories, resolveCategory,
+} from '../components/CategoryFields'
 
 const emptyDraft = () => ({
   vendor: '',
   receipt_date: todayISO(),
   total: '',
-  category: DEFAULT_CATEGORIES[0],
+  ...categoryFormDefaults(DEFAULT_CATEGORIES[0]),
   items: [],
   ocr_text: null,
 })
@@ -39,7 +42,7 @@ export default function ReceiptsPage() {
         vendor: parsed.vendor || '',
         receipt_date: parsed.date || todayISO(),
         total: parsed.total != null ? String(parsed.total) : '',
-        category: DEFAULT_CATEGORIES[0],
+        ...categoryFormDefaults(DEFAULT_CATEGORIES[0]),
         items: parsed.items,
         ocr_text: text,
       })
@@ -76,7 +79,8 @@ export default function ReceiptsPage() {
           vendor: draft.vendor || null,
           receipt_date: draft.receipt_date,
           total: Number(draft.total),
-          category: draft.category,
+          category: resolveCategory(draft),
+          subcategories: cleanSubcategories(draft),
           image_path: imagePath,
           items: draft.items,
           ocr_text: draft.ocr_text,
@@ -91,7 +95,8 @@ export default function ReceiptsPage() {
         type: 'expense',
         amount: Number(draft.total),
         description: draft.vendor ? `Receipt — ${draft.vendor}` : 'Receipt',
-        category: draft.category,
+        category: resolveCategory(draft),
+        subcategories: cleanSubcategories(draft),
         date: draft.receipt_date,
         receipt_id: receipt.id,
       })
@@ -186,7 +191,12 @@ export default function ReceiptsPage() {
                 <tr key={r.id} className="border-b border-stone-100 last:border-0">
                   <td className="p-3 whitespace-nowrap">{formatDate(r.receipt_date)}</td>
                   <td className="p-3">{r.vendor || '—'}</td>
-                  <td className="p-3">{r.category || '—'}</td>
+                  <td className="p-3">
+                    <div>{r.category || '—'}</div>
+                    {r.subcategories?.length > 0 && (
+                      <div className="mt-1 text-xs text-stone-400">{r.subcategories.join(' · ')}</div>
+                    )}
+                  </td>
                   <td className="max-w-[260px] truncate p-3 text-stone-500">
                     {(r.items || []).map((i) => i.name).join(', ') || '—'}
                   </td>
@@ -253,17 +263,10 @@ export default function ReceiptsPage() {
                 onChange={(e) => setDraft({ ...draft, total: e.target.value })}
               />
             </Field>
-            <Field label="Category (what it was for)">
-              <select
-                className={inputClass}
-                value={draft.category}
-                onChange={(e) => setDraft({ ...draft, category: e.target.value })}
-              >
-                {DEFAULT_CATEGORIES.map((c) => (
-                  <option key={c}>{c}</option>
-                ))}
-              </select>
-            </Field>
+          </div>
+
+          <div className="mt-3">
+            <CategoryFields value={draft} onChange={setDraft} />
           </div>
 
           <div className="mt-4">

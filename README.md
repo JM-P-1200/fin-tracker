@@ -15,6 +15,8 @@ Storage), and deployed on **Vercel**.
 - **👥 Money handed to people** — record how much you gave someone, log what they
   spend out of it, and always see: total given, total they spent, and the balance
   still on their hands.
+- **🔐 Private person access** — assign an account email to a person so they can
+  create their own login and see only their handouts, expenses, and remaining balance.
 - **💵 Money on hand** — always visible in the sidebar, derived from
   `cash in − your expenses − handouts ± adjustments`.
 - **🧮 Tally** — the dashboard reconciles everything: money on hand + your expenses
@@ -23,6 +25,8 @@ Storage), and deployed on **Vercel**.
   (Transactions, People, Handouts, PersonExpenses, Receipts sheets), edit or
   analyze it in Excel, and re-import safely (rows keep their IDs, so re-importing
   a backup updates instead of duplicating).
+- **🧩 Guided Excel mapping** — download a blank database-ready template, or map
+  columns from a differently formatted workbook and preview rows before importing.
 - **🔮 Planned** — invoices and receiving e-money (GCash/Maya/bank transfer); the
   schema and cash-in flow are already shaped to absorb these.
 
@@ -34,6 +38,8 @@ Storage), and deployed on **Vercel**.
 2. Open **SQL Editor**, paste the contents of [`supabase/schema.sql`](supabase/schema.sql),
    and run it. This creates the tables, row-level security policies (each user can
    only see their own data), and the private `receipts` storage bucket.
+   Re-run the same file after upgrades; migrations use `if not exists` and safely
+   refresh the access policies and helper function.
 3. In **Authentication → Providers**, make sure **Email** is enabled. (Disable
    "Confirm email" if you want instant sign-ups while testing.)
 4. Copy the **Project URL** and **anon public key** from

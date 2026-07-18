@@ -5,6 +5,9 @@ import { formatMoney, formatDate, todayISO, DEFAULT_CATEGORIES } from '../lib/fo
 import {
   PageHeader, Card, Button, Field, inputClass, Modal, EmptyState, ErrorNote,
 } from '../components/ui'
+import CategoryFields, {
+  categoryFormDefaults, cleanSubcategories, resolveCategory,
+} from '../components/CategoryFields'
 
 const TYPE_LABEL = {
   cash_in: { text: 'Cash in', cls: 'bg-green-100 text-green-800' },
@@ -16,7 +19,7 @@ const emptyForm = (type) => ({
   type,
   amount: '',
   date: todayISO(),
-  category: type === 'expense' ? DEFAULT_CATEGORIES[0] : '',
+  ...categoryFormDefaults(type === 'expense' ? DEFAULT_CATEGORIES[0] : ''),
   description: '',
 })
 
@@ -41,7 +44,8 @@ export default function TransactionsPage() {
       type: form.type,
       amount,
       date: form.date,
-      category: form.category || null,
+      category: form.type === 'expense' ? resolveCategory(form) || null : null,
+      subcategories: form.type === 'expense' ? cleanSubcategories(form) : [],
       description: form.description.trim() || null,
     })
     setBusy(false)
@@ -110,7 +114,12 @@ export default function TransactionsPage() {
                         {label.text}
                       </span>
                     </td>
-                    <td className="p-3">{t.category || '—'}</td>
+                    <td className="p-3">
+                      <div>{t.category || '—'}</div>
+                      {t.subcategories?.length > 0 && (
+                        <div className="mt-1 text-xs text-stone-400">{t.subcategories.join(' · ')}</div>
+                      )}
+                    </td>
                     <td className="max-w-[280px] truncate p-3 text-stone-600">
                       {t.description || '—'}
                     </td>
@@ -168,19 +177,7 @@ export default function TransactionsPage() {
                 onChange={(e) => setForm({ ...form, date: e.target.value })}
               />
             </Field>
-            {form.type === 'expense' && (
-              <Field label="Category">
-                <select
-                  className={inputClass}
-                  value={form.category}
-                  onChange={(e) => setForm({ ...form, category: e.target.value })}
-                >
-                  {DEFAULT_CATEGORIES.map((c) => (
-                    <option key={c}>{c}</option>
-                  ))}
-                </select>
-              </Field>
-            )}
+            {form.type === 'expense' && <CategoryFields value={form} onChange={setForm} />}
             <Field label="Description (optional)">
               <input
                 className={inputClass}
