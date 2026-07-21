@@ -1,4 +1,5 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { supabase } from '../lib/supabase'
 import { useData } from '../context/DataContext'
 import { formatMoney, formatDate, todayISO, DEFAULT_CATEGORIES } from '../lib/format'
@@ -24,10 +25,18 @@ const emptyForm = (type) => ({
 })
 
 export default function TransactionsPage() {
+  const [searchParams, setSearchParams] = useSearchParams()
   const { transactions, refresh, userId } = useData()
   const [error, setError] = useState(null)
   const [form, setForm] = useState(null)
   const [busy, setBusy] = useState(false)
+
+  useEffect(() => {
+    if (searchParams.get('new') === 'expense') {
+      setForm(emptyForm('expense'))
+      setSearchParams({}, { replace: true })
+    }
+  }, [searchParams, setSearchParams])
 
   async function save(e) {
     e.preventDefault()

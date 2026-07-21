@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react'
 import { supabase } from '../lib/supabase'
 import { useAuth } from './AuthContext'
+import { DEFAULT_CATEGORIES } from '../lib/format'
 
 const DataContext = createContext(null)
 
@@ -18,6 +19,7 @@ export function DataProvider({ children }) {
     people: [],
     handouts: [],
     personExpenses: [],
+    settings: { categories: DEFAULT_CATEGORIES, subcategories: {} },
   })
 
   const refresh = useCallback(async () => {
@@ -38,6 +40,16 @@ export function DataProvider({ children }) {
       const firstError = [transactions, receipts, people, handouts, personExpenses]
         .find((r) => r.error)?.error
       if (firstError) throw firstError
+      const managedPerson = people.data.find(
+        (person) => person.account_user_id === userId && person.user_id !== userId,
+      ) || null
+      const settingsOwnerId = managedPerson?.user_id || userId
+      const { data: settingsRow, error: settingsError } = await supabase
+        .from('user_settings')
+        .select('categories, subcategories')
+        .eq('user_id', settingsOwnerId)
+        .maybeSingle()
+      if (settingsError) throw settingsError
       setState({
         loading: false,
         error: null,
@@ -46,6 +58,7 @@ export function DataProvider({ children }) {
         people: people.data,
         handouts: handouts.data,
         personExpenses: personExpenses.data,
+        settings: settingsRow || { categories: DEFAULT_CATEGORIES, subcategories: {} },
       })
     } catch (err) {
       setState((s) => ({ ...s, loading: false, error: err.message || 'Failed to load data' }))
@@ -99,6 +112,15 @@ export function DataProvider({ children }) {
     managedPerson,
     isManagedUser: Boolean(managedPerson),
     ownerUserId: managedPerson?.user_id || userId,
+    access: managedPerson ? {
+      enabled: managedPerson.access_enabled,
+      viewBalance: managedPerson.can_view_balance,
+      viewHandouts: managedPerson.can_view_handouts,
+      viewExpenses: managedPerson.can_view_expenses,
+      addExpenses: managedPerson.can_add_expenses,
+    } : {
+      enabled: true, viewBalance: true, viewHandouts: true, viewExpenses: true, addExpenses: true,
+    },
   }
   return <DataContext.Provider value={value}>{children}</DataContext.Provider>
 }

@@ -1,5 +1,5 @@
-import { useState } from 'react'
-import { Link, useNavigate, useParams } from 'react-router-dom'
+import { useEffect, useState } from 'react'
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { supabase } from '../lib/supabase'
 import { useData } from '../context/DataContext'
 import { formatMoney, formatDate, todayISO, DEFAULT_CATEGORIES } from '../lib/format'
@@ -14,7 +14,8 @@ import CategoryFields, {
 export default function PersonDetailPage() {
   const { id } = useParams()
   const navigate = useNavigate()
-  const { totals, handouts, personExpenses, refresh, ownerUserId, isManagedUser } = useData()
+  const [searchParams, setSearchParams] = useSearchParams()
+  const { totals, handouts, personExpenses, refresh, ownerUserId, isManagedUser, access } = useData()
   const person = totals.perPerson.find((p) => p.id === id)
   const [error, setError] = useState(null)
   const [addingExpense, setAddingExpense] = useState(false)
@@ -23,10 +24,26 @@ export default function PersonDetailPage() {
   })
   const [busy, setBusy] = useState(false)
 
+  useEffect(() => {
+    if (searchParams.get('new') === 'expense' && (!isManagedUser || (access.enabled && access.addExpenses))) {
+      setAddingExpense(true)
+      setSearchParams({}, { replace: true })
+    }
+  }, [access.addExpenses, access.enabled, isManagedUser, searchParams, setSearchParams])
+
   if (!person) {
     return (
       <EmptyState>
         Person not found. <Link to="/people" className="underline">Back to People</Link>
+      </EmptyState>
+    )
+  }
+
+  if (isManagedUser && !access.enabled) {
+    return (
+      <EmptyState>
+        Your Fin Tracker access is currently paused by the account owner.{' '}
+        <Link to="/settings" className="font-semibold text-blue-700 underline">Open user settings</Link>
       </EmptyState>
     )
   }
@@ -84,14 +101,14 @@ export default function PersonDetailPage() {
         subtitle={person.note || 'Handout and spending history.'}
         action={
           <div className="flex gap-2">
-            <Button onClick={() => setAddingExpense(true)}>+ Record their expense</Button>
+            {(!isManagedUser || (access.enabled && access.addExpenses)) && <Button onClick={() => setAddingExpense(true)}>+ Record their expense</Button>}
             {!isManagedUser && <Button variant="danger" onClick={removePerson}>Delete person</Button>}
           </div>
         }
       />
       <ErrorNote>{error}</ErrorNote>
 
-      <div className="grid gap-4 sm:grid-cols-3">
+      {(!isManagedUser || access.viewBalance) && <div className="grid gap-4 sm:grid-cols-3">
         <StatTile label="Total given" value={person.given} support="All money handed over" />
         <StatTile label="Total spent" value={person.spent} support="What they've used so far" />
         <StatTile
@@ -100,10 +117,12 @@ export default function PersonDetailPage() {
           negative={person.balance < 0}
           support={person.balance < 0 ? 'They spent more than given!' : 'Unspent money they hold'}
         />
-      </div>
+      </div>}
 
       <Card className="mt-6 overflow-x-auto p-0">
-        {history.length === 0 ? (
+        {isManagedUser && !access.viewHandouts && !access.viewExpenses ? (
+          <p className="p-6 text-center text-sm text-stone-500">Expense and handout history access is disabled by the account owner.</p>
+        ) : history.length === 0 ? (
           <p className="p-6 text-center text-sm text-stone-500">
             Nothing recorded yet. Give money from the People page, or record an expense here.
           </p>

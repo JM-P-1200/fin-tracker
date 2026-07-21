@@ -1,18 +1,22 @@
 import { useMemo } from 'react'
 import { Field, inputClass } from './ui'
 import { DEFAULT_CATEGORIES } from '../lib/format'
+import { useData } from '../context/DataContext'
 
 export function resolveCategory(form) {
   return form.category === 'Other' ? form.otherCategory.trim() : form.category
 }
 
 export default function CategoryFields({ value, onChange }) {
+  const { settings } = useData()
+  const configuredCategories = settings?.categories?.length ? settings.categories : DEFAULT_CATEGORIES
   const categories = useMemo(() => {
     const selected = value.category
-    return selected && selected !== 'Other' && !DEFAULT_CATEGORIES.includes(selected)
-      ? [...DEFAULT_CATEGORIES.slice(0, -1), selected, 'Other']
-      : DEFAULT_CATEGORIES
-  }, [value.category])
+    return selected && selected !== 'Other' && !configuredCategories.includes(selected)
+      ? [...configuredCategories.filter((category) => category !== 'Other'), selected, 'Other']
+      : configuredCategories
+  }, [value.category, configuredCategories])
+  const suggestions = settings?.subcategories?.[value.category] || []
 
   function update(patch) {
     onChange({ ...value, ...patch })
@@ -75,6 +79,20 @@ export default function CategoryFields({ value, onChange }) {
 
       {value.useSubcategories && (
         <div className="space-y-2">
+          {suggestions.length > 0 && (
+            <div className="flex flex-wrap gap-2 pb-1">
+              {suggestions.map((suggestion) => (
+                <button
+                  key={suggestion}
+                  type="button"
+                  onClick={() => !value.subcategories.includes(suggestion) && update({ subcategories: [...value.subcategories, suggestion] })}
+                  className="rounded-full border border-blue-200 bg-white px-2.5 py-1 text-xs font-medium text-blue-700 hover:bg-blue-50"
+                >
+                  + {suggestion}
+                </button>
+              ))}
+            </div>
+          )}
           {value.subcategories.map((subcategory, index) => (
             <div key={index} className="flex gap-2">
               <input

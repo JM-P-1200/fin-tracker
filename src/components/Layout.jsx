@@ -1,70 +1,135 @@
-import { NavLink } from 'react-router-dom'
+import { useState } from 'react'
+import { NavLink, useNavigate } from 'react-router-dom'
 import { supabase } from '../lib/supabase'
 import { useAuth } from '../context/AuthContext'
 import { useData } from '../context/DataContext'
 import { formatMoney } from '../lib/format'
+import { Icon } from './icons'
 
-const NAV = [
-  { to: '/', label: 'Dashboard', icon: '📊', end: true },
-  { to: '/receipts', label: 'Receipts', icon: '🧾' },
-  { to: '/people', label: 'People', icon: '👥' },
-  { to: '/transactions', label: 'Cash In / Out', icon: '💵' },
-  { to: '/import-export', label: 'Import / Export', icon: '📁' },
-  { to: '/coming-soon', label: 'Coming Soon', icon: '🔮' },
+const DESKTOP_NAV = [
+  { to: '/', label: 'Dashboard', icon: 'home', end: true },
+  { to: '/receipts', label: 'Receipts', icon: 'receipt' },
+  { to: '/people', label: 'People', icon: 'people' },
+  { to: '/transactions', label: 'Cash In / Out', icon: 'money' },
+  { to: '/import-export', label: 'Import / Export', icon: 'file' },
+  { to: '/coming-soon', label: 'Coming Soon', icon: 'spark' },
+  { to: '/settings', label: 'User settings', icon: 'settings' },
+]
+
+const MOBILE_NAV = [
+  { to: '/', label: 'Home', icon: 'home', end: true },
+  { to: '/people', label: 'People', icon: 'people' },
+  { to: '/receipts', label: 'Receipts', icon: 'receipt' },
+  { to: '/settings', label: 'Settings', icon: 'settings' },
 ]
 
 export default function Layout({ children }) {
+  const navigate = useNavigate()
   const { session } = useAuth()
-  const { totals, isManagedUser, managedPerson } = useData()
-  const visibleNav = isManagedUser
-    ? [{ to: `/people/${managedPerson.id}`, label: 'My balance', icon: '💼', end: true }]
-    : NAV
+  const { totals, isManagedUser, managedPerson, access } = useData()
+  const [collapsed, setCollapsed] = useState(() => localStorage.getItem('fin-sidebar-collapsed') === 'true')
+  const [quickMenu, setQuickMenu] = useState(false)
+  const managedHome = managedPerson ? `/people/${managedPerson.id}` : '/settings'
+  const desktopNav = isManagedUser
+    ? [{ to: managedHome, label: 'My balance', icon: 'money', end: true }, { to: '/settings', label: 'User settings', icon: 'settings' }]
+    : DESKTOP_NAV
+  const mobileNav = isManagedUser
+    ? [{ to: managedHome, label: 'Balance', icon: 'money', end: true }, { to: '/settings', label: 'Settings', icon: 'settings' }]
+    : MOBILE_NAV
   const displayedBalance = isManagedUser
-    ? totals.perPerson.find((person) => person.id === managedPerson.id)?.balance || 0
+    ? totals.perPerson.find((person) => person.id === managedPerson?.id)?.balance || 0
     : totals.moneyOnHand
+  const canQuickAdd = !isManagedUser || (access.enabled && access.addExpenses)
+
+  function toggleSidebar() {
+    setCollapsed((current) => {
+      localStorage.setItem('fin-sidebar-collapsed', String(!current))
+      return !current
+    })
+  }
+
+  function quickAdd() {
+    setQuickMenu(true)
+  }
+
+  function chooseQuickAction(path) {
+    setQuickMenu(false)
+    navigate(path)
+  }
 
   return (
-    <div className="min-h-screen lg:flex">
-      <aside className="border-b border-stone-200 bg-white lg:min-h-screen lg:w-64 lg:border-r lg:border-b-0">
-        <div className="flex items-center justify-between gap-2 p-4 lg:block">
-          <div>
-            <div className="text-lg font-bold tracking-tight">Fin Tracker</div>
-            <div className="truncate text-xs text-stone-500">{session?.user?.email}</div>
+    <div className="min-h-screen bg-stone-100 lg:flex">
+      <aside className={`hidden min-h-screen shrink-0 border-r border-stone-200 bg-white transition-[width] duration-200 lg:flex lg:flex-col ${collapsed ? 'w-[84px]' : 'w-64'}`}>
+        <div className="flex h-20 items-center gap-3 border-b border-stone-100 px-4">
+          <img src="/favicon.svg" alt="" className="h-11 w-11 shrink-0" />
+          {!collapsed && <div className="min-w-0"><div className="font-black tracking-tight">Fin Tracker</div><div className="truncate text-xs text-stone-500">{session?.user?.email}</div></div>}
+        </div>
+        <div className={`m-3 rounded-2xl bg-blue-50 ${collapsed ? 'px-2 py-3 text-center' : 'p-4'}`}>
+          {!collapsed && <div className="text-[11px] font-bold uppercase tracking-wider text-blue-600">{isManagedUser ? 'My balance' : 'Money on hand'}</div>}
+          <div className={`font-black tabular-nums text-blue-950 ${collapsed ? 'text-xs' : 'mt-1 text-xl'} ${displayedBalance < 0 ? 'text-red-700' : ''}`}>
+            {isManagedUser && !access.viewBalance ? 'Hidden' : formatMoney(displayedBalance)}
           </div>
-          <div className="rounded-lg bg-stone-100 px-3 py-2 text-right lg:mt-4 lg:text-left">
-            <div className="text-[11px] font-medium tracking-wide text-stone-500 uppercase">
-              {isManagedUser ? 'My money on hand' : 'Money on hand'}
-            </div>
-            <div className={`text-lg font-semibold ${displayedBalance < 0 ? 'text-red-700' : ''}`}>
-              {formatMoney(displayedBalance)}
+        </div>
+        <nav className="flex flex-1 flex-col gap-1 px-3 py-2">
+          {desktopNav.map((item) => (
+            <NavLink key={item.to} to={item.to} end={item.end} title={collapsed ? item.label : undefined} className={({ isActive }) => `flex h-11 items-center rounded-xl text-sm font-semibold transition ${collapsed ? 'justify-center px-2' : 'gap-3 px-3'} ${isActive ? 'bg-blue-600 text-white shadow-sm' : 'text-stone-600 hover:bg-blue-50 hover:text-blue-700'}`}>
+              <Icon name={item.icon} className="h-5 w-5 shrink-0" />{!collapsed && item.label}
+            </NavLink>
+          ))}
+        </nav>
+        <div className="space-y-1 border-t border-stone-100 p-3">
+          <button onClick={toggleSidebar} className={`flex h-10 w-full items-center rounded-xl text-sm font-semibold text-stone-500 hover:bg-stone-100 ${collapsed ? 'justify-center' : 'gap-3 px-3'}`} title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}>
+            <Icon name="chevron" className={`h-5 w-5 transition-transform ${collapsed ? '' : 'rotate-180'}`} />{!collapsed && 'Collapse sidebar'}
+          </button>
+          <button onClick={() => supabase.auth.signOut()} className={`flex h-10 w-full items-center rounded-xl text-sm font-semibold text-stone-500 hover:bg-red-50 hover:text-red-700 ${collapsed ? 'justify-center' : 'gap-3 px-3'}`} title={collapsed ? 'Sign out' : undefined}>
+            <Icon name="logout" className="h-5 w-5" />{!collapsed && 'Sign out'}
+          </button>
+        </div>
+      </aside>
+
+      <div className="min-w-0 flex-1">
+        <header className="sticky top-0 z-30 flex h-16 items-center justify-between border-b border-stone-200 bg-white/95 px-4 backdrop-blur lg:hidden">
+          <div className="flex items-center gap-2"><img src="/favicon.svg" alt="" className="h-9 w-9" /><div><div className="text-sm font-black">Fin Tracker</div><div className="text-[10px] text-stone-500">{isManagedUser ? 'Personal account' : 'Admin account'}</div></div></div>
+          <div className="text-right"><div className="text-[9px] font-bold uppercase tracking-wider text-stone-400">{isManagedUser ? 'My balance' : 'On hand'}</div><div className="text-sm font-black text-blue-900">{isManagedUser && !access.viewBalance ? 'Hidden' : formatMoney(displayedBalance)}</div></div>
+        </header>
+        <main className="p-4 pb-28 sm:p-6 sm:pb-28 lg:p-8 lg:pb-8">{children}</main>
+      </div>
+
+      <nav className="fixed inset-x-0 bottom-0 z-40 border-t border-stone-200 bg-white/95 px-3 pb-[max(.6rem,env(safe-area-inset-bottom))] pt-2 shadow-[0_-8px_30px_rgba(15,23,42,.08)] backdrop-blur lg:hidden">
+        <div className={`mx-auto grid max-w-lg items-end ${isManagedUser ? 'grid-cols-3' : 'grid-cols-5'}`}>
+          {isManagedUser ? (
+            <>
+              <MobileLink item={mobileNav[0]} />
+              <button onClick={quickAdd} disabled={!canQuickAdd} className="group -mt-8 flex flex-col items-center gap-1 disabled:opacity-40"><span className="flex h-16 w-16 items-center justify-center rounded-full border-4 border-white bg-blue-600 text-white shadow-lg shadow-blue-200 transition group-active:scale-95"><Icon name="plus" className="h-8 w-8" /></span><span className="text-[10px] font-bold text-blue-700">Expense</span></button>
+              <MobileLink item={mobileNav[1]} />
+            </>
+          ) : (
+            <>
+              <MobileLink item={mobileNav[0]} />
+              <MobileLink item={mobileNav[1]} />
+              <button onClick={quickAdd} className="group -mt-8 flex flex-col items-center gap-1"><span className="flex h-16 w-16 items-center justify-center rounded-full border-4 border-white bg-blue-600 text-white shadow-lg shadow-blue-200 transition group-active:scale-95"><Icon name="plus" className="h-8 w-8" /></span><span className="text-[10px] font-bold text-blue-700">Expense</span></button>
+              <MobileLink item={mobileNav[2]} />
+              <MobileLink item={mobileNav[3]} />
+            </>
+          )}
+        </div>
+      </nav>
+
+      {quickMenu && (
+        <div className="fixed inset-0 z-50 flex items-end bg-slate-950/35 p-4 pb-28 backdrop-blur-sm lg:hidden" onMouseDown={(event) => event.target === event.currentTarget && setQuickMenu(false)}>
+          <div className="mx-auto w-full max-w-md rounded-3xl bg-white p-5 shadow-2xl">
+            <div className="mb-4 flex items-center justify-between"><div><h2 className="text-lg font-black">Quick add</h2><p className="text-sm text-stone-500">Capture spending while it is fresh.</p></div><button onClick={() => setQuickMenu(false)} className="h-9 w-9 rounded-full bg-stone-100 text-xl text-stone-500">×</button></div>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <button disabled={!canQuickAdd} onClick={() => chooseQuickAction(isManagedUser ? `${managedHome}?new=expense` : '/transactions?new=expense')} className="flex items-center gap-4 rounded-2xl border border-blue-100 bg-blue-50 p-4 text-left disabled:opacity-40"><span className="flex h-12 w-12 items-center justify-center rounded-full bg-blue-600 text-white"><Icon name="money" className="h-6 w-6" /></span><span><span className="block font-bold text-blue-950">Record expense</span><span className="text-xs text-blue-700">Enter amount and category</span></span></button>
+              {!isManagedUser && <button onClick={() => chooseQuickAction('/receipts')} className="flex items-center gap-4 rounded-2xl border border-cyan-100 bg-cyan-50 p-4 text-left"><span className="flex h-12 w-12 items-center justify-center rounded-full bg-cyan-600 text-white"><Icon name="receipt" className="h-6 w-6" /></span><span><span className="block font-bold text-cyan-950">Scan receipt</span><span className="text-xs text-cyan-700">Open camera or upload</span></span></button>}
             </div>
           </div>
         </div>
-        <nav className="flex gap-1 overflow-x-auto px-2 pb-2 lg:flex-col lg:pb-4">
-          {visibleNav.map((item) => (
-            <NavLink
-              key={item.to}
-              to={item.to}
-              end={item.end}
-              className={({ isActive }) =>
-                `flex shrink-0 items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium ${
-                  isActive ? 'bg-stone-900 text-white' : 'text-stone-700 hover:bg-stone-100'
-                }`
-              }
-            >
-              <span aria-hidden>{item.icon}</span>
-              {item.label}
-            </NavLink>
-          ))}
-          <button
-            onClick={() => supabase.auth.signOut()}
-            className="flex shrink-0 items-center gap-2 rounded-lg px-3 py-2 text-left text-sm font-medium text-stone-500 hover:bg-stone-100 lg:mt-auto"
-          >
-            <span aria-hidden>🚪</span> Sign out
-          </button>
-        </nav>
-      </aside>
-      <main className="flex-1 p-4 lg:p-8">{children}</main>
+      )}
     </div>
   )
+}
+
+function MobileLink({ item }) {
+  return <NavLink to={item.to} end={item.end} className={({ isActive }) => `flex min-h-14 flex-col items-center justify-end gap-1 rounded-xl px-1 pb-1 text-[10px] font-bold transition ${isActive ? 'text-blue-600' : 'text-stone-400'}`}><Icon name={item.icon} className="h-6 w-6" />{item.label}</NavLink>
 }

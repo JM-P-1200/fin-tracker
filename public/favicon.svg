@@ -1,1 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="7" fill="#1c1917"/><text x="16" y="23" font-size="18" text-anchor="middle" fill="#fcfcfb" font-family="system-ui, sans-serif" font-weight="700">₱</text></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Fin Tracker">
+  <rect width="64" height="64" rx="15" fill="#ffffff"/>
+  <path d="M17 13h19c11 0 17 5.4 17 14.2 0 8.5-6.3 14.3-17.4 14.3h-6.1V53H17V13Zm12.5 9.7v9.1h5.7c3.6 0 5.6-1.6 5.6-4.6 0-3-2-4.5-5.8-4.5h-5.5Z" fill="#0b5cab" opacity=".42" transform="translate(5 2)"/>
+  <path d="M12 10h19c11 0 17 5.4 17 14.2 0 8.5-6.3 14.3-17.4 14.3h-6.1V50H12V10Zm12.5 9.7v9.1h5.7c3.6 0 5.6-1.6 5.6-4.6 0-3-2-4.5-5.8-4.5h-5.5Z" fill="#1677d2"/>
+  <rect x=".75" y=".75" width="62.5" height="62.5" rx="14.25" fill="none" stroke="#dbeafe" stroke-width="1.5"/>
+</svg>

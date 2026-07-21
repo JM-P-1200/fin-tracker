@@ -37,7 +37,7 @@ export default function LoginPage() {
     setBusy(true)
     setError(null)
     const { error: resetError } = await supabase.auth.resetPasswordForEmail(email, {
-      redirectTo: window.location.origin,
+      redirectTo: `${window.location.origin}/?recovery=1`,
     })
     setBusy(false)
     if (resetError) setError(resetError.message)
@@ -49,14 +49,12 @@ export default function LoginPage() {
       <section className="relative flex min-h-[34vh] items-center justify-center overflow-hidden bg-[#1d9bf0] lg:min-h-screen">
         <div className="absolute h-[78vw] w-[78vw] max-w-[900px] rounded-full border-[14vw] border-white/10 lg:border-[150px]" />
         <div className="absolute h-[50vw] w-[50vw] max-w-[600px] rotate-45 rounded-[32%] border-[8vw] border-white/10 lg:border-[95px]" />
-        <div className="relative flex h-28 w-28 items-center justify-center rounded-[2rem] bg-white text-6xl font-black text-[#1d9bf0] shadow-2xl sm:h-36 sm:w-36 sm:text-7xl lg:h-48 lg:w-48 lg:text-8xl">
-          ₱
-        </div>
+        <img src="/favicon.svg" alt="Fin Tracker" className="relative h-28 w-28 rounded-[2rem] shadow-2xl sm:h-36 sm:w-36 lg:h-48 lg:w-48" />
       </section>
 
       <main className="flex min-h-[66vh] flex-col justify-center px-7 py-10 sm:px-14 lg:min-h-screen lg:px-[10%] xl:px-[14%]">
         <div className="w-full max-w-[520px]">
-          <div className="mb-10 flex h-12 w-12 items-center justify-center rounded-xl bg-[#1d9bf0] text-2xl font-black text-white">₱</div>
+          <img src="/favicon.svg" alt="" className="mb-10 h-12 w-12" />
           <h1 className="text-[clamp(2.8rem,5vw,4.5rem)] font-black leading-[0.98] tracking-[-0.045em]">
             Money,<br />happening now.
           </h1>

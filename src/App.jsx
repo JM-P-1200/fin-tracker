@@ -12,6 +12,8 @@ import PersonDetailPage from './pages/PersonDetailPage'
 import TransactionsPage from './pages/TransactionsPage'
 import ImportExportPage from './pages/ImportExportPage'
 import ComingSoonPage from './pages/ComingSoonPage'
+import SettingsPage from './pages/SettingsPage'
+import ResetPasswordPage from './pages/ResetPasswordPage'
 
 function SetupNotice() {
   return (
@@ -32,7 +34,7 @@ function SetupNotice() {
 }
 
 function AppRoutes() {
-  const { session, loading } = useAuth()
+  const { session, loading, recoveryMode } = useAuth()
 
   if (loading) {
     return (
@@ -42,6 +44,7 @@ function AppRoutes() {
     )
   }
 
+  if (recoveryMode && session) return <ResetPasswordPage />
   if (!session) return <LoginPage />
 
   return (
@@ -69,6 +72,7 @@ function AuthenticatedRoutes() {
         {!isManagedUser && <Route path="/transactions" element={<TransactionsPage />} />}
         {!isManagedUser && <Route path="/import-export" element={<ImportExportPage />} />}
         {!isManagedUser && <Route path="/coming-soon" element={<ComingSoonPage />} />}
+        <Route path="/settings" element={<SettingsPage />} />
         <Route path="*" element={<Navigate to={home} replace />} />
       </Routes>
     </Layout>

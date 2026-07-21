@@ -14,7 +14,22 @@ create table if not exists public.people (
   account_email text,
   account_user_id uuid references auth.users (id) on delete set null,
   access_enabled boolean not null default false,
+  can_view_balance boolean not null default true,
+  can_view_handouts boolean not null default true,
+  can_view_expenses boolean not null default true,
+  can_add_expenses boolean not null default true,
   created_at  timestamptz not null default now()
+);
+
+-- Owner-managed application preferences.
+create table if not exists public.user_settings (
+  user_id uuid primary key references auth.users (id) on delete cascade,
+  categories text[] not null default array[
+    'Food & Groceries', 'Transportation', 'Utilities', 'Household',
+    'Health', 'Education', 'Business', 'Personal', 'Other'
+  ],
+  subcategories jsonb not null default '{}'::jsonb,
+  updated_at timestamptz not null default now()
 );
 
 -- Scanned/uploaded receipts (source documents)
@@ -83,6 +98,10 @@ create index if not exists idx_people_user          on public.people (user_id);
 alter table public.people add column if not exists account_email text;
 alter table public.people add column if not exists account_user_id uuid references auth.users (id) on delete set null;
 alter table public.people add column if not exists access_enabled boolean not null default false;
+alter table public.people add column if not exists can_view_balance boolean not null default true;
+alter table public.people add column if not exists can_view_handouts boolean not null default true;
+alter table public.people add column if not exists can_view_expenses boolean not null default true;
+alter table public.people add column if not exists can_add_expenses boolean not null default true;
 alter table public.transactions add column if not exists subcategories text[] not null default '{}';
 alter table public.receipts add column if not exists subcategories text[] not null default '{}';
 alter table public.person_expenses add column if not exists subcategories text[] not null default '{}';
@@ -98,6 +117,7 @@ alter table public.receipts        enable row level security;
 alter table public.transactions    enable row level security;
 alter table public.handouts        enable row level security;
 alter table public.person_expenses enable row level security;
+alter table public.user_settings   enable row level security;
 
 do $$
 declare
@@ -124,20 +144,22 @@ end $$;
 -- record expenses against their own balance, but cannot see the owner's other data.
 drop policy if exists "linked person select" on public.people;
 create policy "linked person select" on public.people for select
-  using (access_enabled and account_user_id = auth.uid());
+  using (account_user_id = auth.uid());
 
 drop policy if exists "linked person select" on public.handouts;
 create policy "linked person select" on public.handouts for select
   using (exists (
     select 1 from public.people p
-    where p.id = person_id and p.access_enabled and p.account_user_id = auth.uid()
+    where p.id = person_id and p.access_enabled and p.can_view_handouts
+      and p.account_user_id = auth.uid()
   ));
 
 drop policy if exists "linked person select" on public.person_expenses;
 create policy "linked person select" on public.person_expenses for select
   using (exists (
     select 1 from public.people p
-    where p.id = person_id and p.access_enabled and p.account_user_id = auth.uid()
+    where p.id = person_id and p.access_enabled and p.can_view_expenses
+      and p.account_user_id = auth.uid()
   ));
 
 drop policy if exists "linked person insert" on public.person_expenses;
@@ -147,7 +169,25 @@ create policy "linked person insert" on public.person_expenses for insert
     where p.id = person_id
       and p.user_id = person_expenses.user_id
       and p.access_enabled
+      and p.can_add_expenses
       and p.account_user_id = auth.uid()
+  ));
+
+drop policy if exists "owner settings select" on public.user_settings;
+drop policy if exists "owner settings insert" on public.user_settings;
+drop policy if exists "owner settings update" on public.user_settings;
+drop policy if exists "linked person settings select" on public.user_settings;
+
+create policy "owner settings select" on public.user_settings for select
+  using (auth.uid() = user_id);
+create policy "owner settings insert" on public.user_settings for insert
+  with check (auth.uid() = user_id);
+create policy "owner settings update" on public.user_settings for update
+  using (auth.uid() = user_id) with check (auth.uid() = user_id);
+create policy "linked person settings select" on public.user_settings for select
+  using (exists (
+    select 1 from public.people p
+    where p.user_id = user_settings.user_id and p.account_user_id = auth.uid()
   ));
 
 -- Called after login/signup. It links a person's auth account to the access

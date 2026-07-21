@@ -17,6 +17,10 @@ Storage), and deployed on **Vercel**.
   still on their hands.
 - **🔐 Private person access** — assign an account email to a person so they can
   create their own login and see only their handouts, expenses, and remaining balance.
+- **⚙️ Fine-grained user settings** — owners can independently allow balance,
+  handout, expense-history, and expense-entry access for each linked person.
+- **🏷️ Custom presets** — owners can maintain fixed categories and reusable
+  subcategory suggestions for every expense form.
 - **💵 Money on hand** — always visible in the sidebar, derived from
   `cash in − your expenses − handouts ± adjustments`.
 - **🧮 Tally** — the dashboard reconciles everything: money on hand + your expenses
@@ -42,7 +46,10 @@ Storage), and deployed on **Vercel**.
    refresh the access policies and helper function.
 3. In **Authentication → Providers**, make sure **Email** is enabled. (Disable
    "Confirm email" if you want instant sign-ups while testing.)
-4. Copy the **Project URL** and **anon public key** from
+4. In **Authentication → URL Configuration**, set the production Site URL and add
+   `https://stewardfin.vercel.app/**` to Redirect URLs so password-reset emails
+   return users to the new-password screen.
+5. Copy the **Project URL** and **anon public key** from
    **Project Settings → API**.
 
 ### 2. Local development
