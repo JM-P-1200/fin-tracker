@@ -27,7 +27,7 @@ function Switch({ checked, onChange, label, description, disabled = false }) {
 
 export default function SettingsPage() {
   const { session } = useAuth()
-  const { people, refresh, userId, isManagedUser, isDelegatedAdmin, managedPerson, settings, access, preferences } = useData()
+  const { people, peopleManagers, refresh, userId, isManagedUser, isDelegatedAdmin, managedPerson, settings, access, preferences } = useData()
   const [accessRows, setAccessRows] = useState([])
   const [categories, setCategories] = useState([])
   const [subcategories, setSubcategories] = useState({})
@@ -37,10 +37,12 @@ export default function SettingsPage() {
   const [error, setError] = useState(null)
   const [notice, setNotice] = useState(null)
   const [busy, setBusy] = useState(false)
+  const [managerEmails, setManagerEmails] = useState({})
 
   useEffect(() => {
-    setAccessRows(people.filter((person) => person.user_id === userId).map((person) => ({ ...person })))
-  }, [people, userId])
+    const managedIds = new Set(peopleManagers.filter((link) => link.manager_user_id === userId && link.active).map((link) => link.person_id))
+    setAccessRows(people.filter((person) => person.user_id === userId || managedIds.has(person.id)).map((person) => ({ ...person })))
+  }, [people, peopleManagers, userId])
 
   useEffect(() => {
     setCategories(settings.categories || [])
@@ -75,6 +77,34 @@ export default function SettingsPage() {
     await refresh()
     setBusy(false)
     setNotice('People access settings saved.')
+  }
+
+  async function addCoManager(person) {
+    const email = (managerEmails[person.id] || '').trim().toLowerCase()
+    if (!email) return
+    setBusy(true)
+    setError(null)
+    const { error: shareError } = await supabase.from('people_managers').upsert({
+      person_id: person.id,
+      owner_user_id: person.user_id,
+      manager_email: email,
+      active: true,
+    }, { onConflict: 'person_id,manager_email' })
+    setBusy(false)
+    if (shareError) return setError(shareError.message)
+    setManagerEmails((values) => ({ ...values, [person.id]: '' }))
+    await refresh()
+    setNotice(`Management access shared with ${email}.`)
+  }
+
+  async function removeCoManager(link) {
+    setBusy(true)
+    setError(null)
+    const { error: removeError } = await supabase.from('people_managers').delete().eq('id', link.id)
+    setBusy(false)
+    if (removeError) return setError(removeError.message)
+    await refresh()
+    setNotice('Co-manager removed. Existing financial records were not changed.')
   }
 
   function addCategory() {
@@ -201,7 +231,7 @@ export default function SettingsPage() {
               <div className="mt-4 grid gap-4 xl:grid-cols-2">
                 {accessRows.map((person) => (
                   <div key={person.id} className="rounded-2xl border border-stone-200 p-4">
-                    <div className="mb-2 flex items-center justify-between"><div><div className="font-bold">{person.name}</div><div className="text-xs text-stone-500">{person.account_email || 'No account email assigned'}</div></div><span className={`rounded-full px-2 py-1 text-xs font-semibold ${person.account_user_id ? 'bg-green-100 text-green-700' : 'bg-stone-100 text-stone-500'}`}>{person.account_user_id ? 'Linked' : 'Not linked'}</span></div>
+                    <div className="mb-2 flex items-center justify-between"><div><div className="font-bold">{person.name}</div><div className="text-xs text-stone-500">{person.account_email || 'No account email assigned'}</div></div><span className={`rounded-full px-2 py-1 text-xs font-semibold ${person.user_id !== userId ? 'bg-violet-100 text-violet-700' : person.account_user_id ? 'bg-green-100 text-green-700' : 'bg-stone-100 text-stone-500'}`}>{person.user_id !== userId ? 'Co-managed' : person.account_user_id ? 'Linked' : 'Not linked'}</span></div>
                     <Switch checked={person.access_enabled} onChange={(value) => updateAccess(person.id, 'access_enabled', value)} label="Account access" description="Master switch for this person." />
                     <div className="divide-y divide-stone-100 pl-3">
                       <Switch disabled={!person.access_enabled} checked={person.can_view_balance} onChange={(value) => updateAccess(person.id, 'can_view_balance', value)} label="View balance" />
@@ -213,6 +243,22 @@ export default function SettingsPage() {
                       <Switch disabled={!person.access_enabled || !person.is_admin} checked={person.can_manage_people} onChange={(value) => updateAccess(person.id, 'can_manage_people', value)} label="Manage own people" />
                     </div>
                     <Field label="Position label"><input className={inputClass} value={person.position || ''} onChange={(event) => updateAccess(person.id, 'position', event.target.value)} /></Field>
+                    {person.user_id === userId && (
+                      <div className="mt-4 border-t border-stone-100 pt-4">
+                        <div className="text-sm font-bold">Co-managers</div>
+                        <p className="mb-2 text-xs text-stone-500">Share this same person and their existing history with another administrator account.</p>
+                        {peopleManagers.filter((link) => link.person_id === person.id).map((link) => (
+                          <div key={link.id} className="mb-2 flex items-center justify-between rounded-lg bg-stone-50 px-3 py-2 text-xs">
+                            <span>{link.manager_email} {link.manager_user_id ? '· Synced' : '· Awaiting sign-in'}</span>
+                            <button type="button" className="font-semibold text-red-600" onClick={() => removeCoManager(link)}>Remove</button>
+                          </div>
+                        ))}
+                        <div className="flex gap-2">
+                          <input type="email" className={inputClass} value={managerEmails[person.id] || ''} onChange={(event) => setManagerEmails((values) => ({ ...values, [person.id]: event.target.value }))} placeholder="admin@example.com" />
+                          <Button type="button" variant="secondary" disabled={busy} onClick={() => addCoManager(person)}>Share</Button>
+                        </div>
+                      </div>
+                    )}
                   </div>
                 ))}
                 {accessRows.length === 0 && <p className="text-sm text-stone-500">Add people first, then return here to configure their access.</p>}

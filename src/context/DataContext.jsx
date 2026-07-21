@@ -19,6 +19,7 @@ export function DataProvider({ children }) {
     people: [],
     handouts: [],
     personExpenses: [],
+    peopleManagers: [],
     settings: { categories: DEFAULT_CATEGORIES, subcategories: {} },
     preferences: { hideMoneyOnHand: false },
   })
@@ -31,14 +32,16 @@ export function DataProvider({ children }) {
       // access email assigned by the account owner. Older schemas may not have
       // the function yet, so data loading remains the source of truth.
       await supabase.rpc('link_my_person_access')
-      const [transactions, receipts, people, handouts, personExpenses] = await Promise.all([
+      await supabase.rpc('link_my_people_management')
+      const [transactions, receipts, people, handouts, personExpenses, peopleManagers] = await Promise.all([
         supabase.from('transactions').select('*').order('date', { ascending: false }).order('created_at', { ascending: false }),
         supabase.from('receipts').select('*').order('receipt_date', { ascending: false }),
         supabase.from('people').select('*').order('name'),
         supabase.from('handouts').select('*').order('date', { ascending: false }),
         supabase.from('person_expenses').select('*').order('date', { ascending: false }),
+        supabase.from('people_managers').select('*').order('created_at'),
       ])
-      const firstError = [transactions, receipts, people, handouts, personExpenses]
+      const firstError = [transactions, receipts, people, handouts, personExpenses, peopleManagers]
         .find((r) => r.error)?.error
       if (firstError) throw firstError
       const managedPerson = people.data.find(
@@ -59,6 +62,7 @@ export function DataProvider({ children }) {
         people: people.data,
         handouts: handouts.data,
         personExpenses: personExpenses.data,
+        peopleManagers: peopleManagers.data,
         settings: settingsResponse.data || { categories: DEFAULT_CATEGORIES, subcategories: {} },
         preferences: { hideMoneyOnHand: preferencesResponse.data?.hide_money_on_hand || false },
       })

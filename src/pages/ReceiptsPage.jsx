@@ -22,8 +22,9 @@ const emptyDraft = () => ({
 
 export default function ReceiptsPage() {
   const [searchParams] = useSearchParams()
-  const { receipts, people, refresh, userId, ownerUserId, isManagedUser, isDelegatedAdmin, managedPerson } = useData()
-  const ownPeople = people.filter((person) => person.user_id === userId)
+  const { receipts, people, peopleManagers, refresh, userId, isManagedUser, isDelegatedAdmin, managedPerson } = useData()
+  const managedIds = new Set(peopleManagers.filter((link) => link.manager_user_id === userId && link.active).map((link) => link.person_id))
+  const ownPeople = people.filter((person) => person.user_id === userId || managedIds.has(person.id))
   const requestedPersonId = searchParams.get('person')
   const [error, setError] = useState(null)
   const [scanning, setScanning] = useState(false)
@@ -72,6 +73,8 @@ export default function ReceiptsPage() {
     setSaving(true)
     setError(null)
     try {
+      const selectedPerson = people.find((person) => person.id === draft.person_id)
+      const recordOwnerId = selectedPerson?.user_id || userId
       let imagePath = null
       if (file) {
         const ext = (file.name.split('.').pop() || 'jpg').toLowerCase()
@@ -84,7 +87,7 @@ export default function ReceiptsPage() {
       const { data: receipt, error: rErr } = await supabase
         .from('receipts')
         .insert({
-          user_id: draft.person_id ? (isManagedUser ? ownerUserId : userId) : userId,
+          user_id: draft.person_id ? recordOwnerId : userId,
           vendor: draft.vendor || null,
           receipt_date: draft.receipt_date,
           total: Number(draft.total),
@@ -102,7 +105,7 @@ export default function ReceiptsPage() {
 
       // Mirror the receipt as an expense so money on hand reflects it.
       const expenseRecord = {
-        user_id: draft.person_id ? (isManagedUser ? ownerUserId : userId) : userId,
+        user_id: draft.person_id ? recordOwnerId : userId,
         amount: Number(draft.total),
         description: draft.vendor ? `Receipt — ${draft.vendor}` : 'Receipt',
         category: resolveCategory(draft),

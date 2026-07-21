@@ -8,7 +8,9 @@ import {
 } from '../components/ui'
 
 export default function PeoplePage() {
-  const { totals, refresh, userId, preferences } = useData()
+  const { totals, peopleManagers, refresh, userId, preferences } = useData()
+  const managedIds = new Set(peopleManagers.filter((link) => link.manager_user_id === userId && link.active).map((link) => link.person_id))
+  const visiblePeople = totals.perPerson.filter((person) => person.user_id === userId || managedIds.has(person.id))
   const [error, setError] = useState(null)
   const [adding, setAdding] = useState(false)
   const [name, setName] = useState('')
@@ -70,7 +72,7 @@ export default function PeoplePage() {
     setBusy(true)
     setError(null)
     const { error: err } = await supabase.from('handouts').insert({
-      user_id: userId,
+      user_id: handoutFor.user_id,
       person_id: handoutFor.id,
       amount: Number(amount),
       date,
@@ -93,13 +95,13 @@ export default function PeoplePage() {
       />
       <ErrorNote>{error}</ErrorNote>
 
-      {totals.perPerson.filter((person) => person.user_id === userId).length === 0 ? (
+      {visiblePeople.length === 0 ? (
         <EmptyState>
           No people yet. Add the person you hand money to, then record each handout.
         </EmptyState>
       ) : (
         <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-          {totals.perPerson.filter((person) => person.user_id === userId).map((p) => (
+          {visiblePeople.map((p) => (
             <Card key={p.id}>
               <div className="flex items-start justify-between">
                 <div>
@@ -108,6 +110,7 @@ export default function PeoplePage() {
                   </Link>
                   {p.note && <div className="text-xs text-stone-500">{p.note}</div>}
                   <div className="mt-1 text-xs font-semibold text-blue-700">{p.position || 'Member'}</div>
+                  {p.user_id !== userId && <div className="mt-1 inline-flex rounded-full bg-violet-100 px-2 py-0.5 text-[10px] font-bold text-violet-700">Co-managed</div>}
                   <div className="text-[11px] text-stone-400">Added {new Date(p.created_at).toLocaleString()}</div>
                 </div>
                 <Button variant="secondary" onClick={() => { setHandoutFor(p); setDate(todayISO()) }}>

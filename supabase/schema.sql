@@ -37,6 +37,18 @@ create table if not exists public.user_settings (
   updated_at timestamptz not null default now()
 );
 
+-- Shared management links. These point to the existing person row, so enabling
+-- a co-manager never copies, moves, or resets that person's financial history.
+create table if not exists public.people_managers (
+  id uuid primary key default gen_random_uuid(),
+  person_id uuid not null references public.people (id) on delete cascade,
+  owner_user_id uuid not null references auth.users (id) on delete cascade,
+  manager_email text not null,
+  manager_user_id uuid references auth.users (id) on delete set null,
+  active boolean not null default true,
+  created_at timestamptz not null default now()
+);
+
 -- Scanned/uploaded receipts (source documents)
 create table if not exists public.receipts (
   id           uuid primary key default gen_random_uuid(),
@@ -104,6 +116,9 @@ create index if not exists idx_transactions_receipt on public.transactions (rece
 create index if not exists idx_handouts_user        on public.handouts (user_id, date);
 create index if not exists idx_person_expenses_user on public.person_expenses (user_id, date);
 create index if not exists idx_people_user          on public.people (user_id);
+create unique index if not exists idx_people_managers_email
+  on public.people_managers (person_id, manager_email);
+create index if not exists idx_people_managers_user on public.people_managers (manager_user_id);
 -- Safe to re-run on projects created with an earlier version of this schema.
 alter table public.people add column if not exists account_email text;
 alter table public.people add column if not exists account_user_id uuid references auth.users (id) on delete set null;
@@ -138,6 +153,21 @@ alter table public.transactions    enable row level security;
 alter table public.handouts        enable row level security;
 alter table public.person_expenses enable row level security;
 alter table public.user_settings   enable row level security;
+alter table public.people_managers enable row level security;
+
+-- Security-definer helper avoids recursive RLS checks when shared rows query
+-- people_managers from policies on people and their financial records.
+create or replace function public.can_manage_person(target_person_id uuid)
+returns boolean language sql stable security definer set search_path = public
+as $$
+  select exists (
+    select 1 from public.people_managers pm
+    where pm.person_id = target_person_id
+      and pm.manager_user_id = auth.uid() and pm.active
+  );
+$$;
+revoke all on function public.can_manage_person(uuid) from public;
+grant execute on function public.can_manage_person(uuid) to authenticated;
 
 do $$
 declare
@@ -159,6 +189,44 @@ begin
       'create policy "own rows delete" on public.%I for delete using (auth.uid() = user_id)', t);
   end loop;
 end $$;
+
+drop policy if exists "owner manages sharing" on public.people_managers;
+drop policy if exists "manager reads sharing" on public.people_managers;
+create policy "owner manages sharing" on public.people_managers for all
+  using (owner_user_id = auth.uid()) with check (owner_user_id = auth.uid());
+create policy "manager reads sharing" on public.people_managers for select
+  using (manager_user_id = auth.uid());
+
+drop policy if exists "co-manager select" on public.people;
+drop policy if exists "co-manager update" on public.people;
+create policy "co-manager select" on public.people for select
+  using (public.can_manage_person(id));
+create policy "co-manager update" on public.people for update
+  using (public.can_manage_person(id)) with check (public.can_manage_person(id));
+
+drop policy if exists "co-manager select" on public.handouts;
+drop policy if exists "co-manager insert" on public.handouts;
+drop policy if exists "co-manager update" on public.handouts;
+create policy "co-manager select" on public.handouts for select using (public.can_manage_person(person_id));
+create policy "co-manager insert" on public.handouts for insert
+  with check (public.can_manage_person(person_id) and exists (select 1 from public.people p where p.id = person_id and p.user_id = handouts.user_id));
+create policy "co-manager update" on public.handouts for update
+  using (public.can_manage_person(person_id)) with check (public.can_manage_person(person_id));
+
+drop policy if exists "co-manager select" on public.person_expenses;
+drop policy if exists "co-manager insert" on public.person_expenses;
+drop policy if exists "co-manager update" on public.person_expenses;
+create policy "co-manager select" on public.person_expenses for select using (public.can_manage_person(person_id));
+create policy "co-manager insert" on public.person_expenses for insert
+  with check (public.can_manage_person(person_id) and exists (select 1 from public.people p where p.id = person_id and p.user_id = person_expenses.user_id));
+create policy "co-manager update" on public.person_expenses for update
+  using (public.can_manage_person(person_id)) with check (public.can_manage_person(person_id));
+
+drop policy if exists "co-manager select" on public.receipts;
+drop policy if exists "co-manager insert" on public.receipts;
+create policy "co-manager select" on public.receipts for select using (person_id is not null and public.can_manage_person(person_id));
+create policy "co-manager insert" on public.receipts for insert
+  with check (person_id is not null and public.can_manage_person(person_id) and exists (select 1 from public.people p where p.id = person_id and p.user_id = receipts.user_id));
 
 -- A person can see their own profile, handouts, and expenses. They can also
 -- record expenses against their own balance, but cannot see the owner's other data.
@@ -249,6 +317,22 @@ $$;
 revoke all on function public.link_my_person_access() from public;
 grant execute on function public.link_my_person_access() to authenticated;
 
+create or replace function public.link_my_people_management()
+returns integer language plpgsql security definer set search_path = public
+as $$
+declare linked_count integer;
+begin
+  update public.people_managers
+  set manager_user_id = auth.uid()
+  where active and lower(manager_email) = lower(coalesce(auth.jwt() ->> 'email', ''))
+    and (manager_user_id is null or manager_user_id = auth.uid());
+  get diagnostics linked_count = row_count;
+  return linked_count;
+end;
+$$;
+revoke all on function public.link_my_people_management() from public;
+grant execute on function public.link_my_people_management() to authenticated;
+
 -- ============================================================
 -- Storage bucket for receipt images
 -- ============================================================
@@ -271,8 +355,9 @@ create policy "receipts linked person read" on storage.objects for select
   using (bucket_id = 'receipts' and exists (
     select 1 from public.receipts r
     join public.people p on p.id = r.person_id
-    where r.image_path = name and p.account_user_id = auth.uid()
-      and p.access_enabled and (p.can_view_expenses or p.can_scan_receipts)
+    where r.image_path = name
+      and ((p.account_user_id = auth.uid() and p.access_enabled and (p.can_view_expenses or p.can_scan_receipts))
+        or public.can_manage_person(p.id))
   ));
 
 create policy "receipts write own" on storage.objects for insert

@@ -15,7 +15,7 @@ export default function PersonDetailPage() {
   const { id } = useParams()
   const navigate = useNavigate()
   const [searchParams, setSearchParams] = useSearchParams()
-  const { totals, handouts, personExpenses, refresh, ownerUserId, isManagedUser, access } = useData()
+  const { totals, handouts, personExpenses, refresh, isManagedUser, access } = useData()
   const person = totals.perPerson.find((p) => p.id === id)
   const [error, setError] = useState(null)
   const [addingExpense, setAddingExpense] = useState(false)
@@ -65,7 +65,7 @@ export default function PersonDetailPage() {
       return setError('Subcategory amounts cannot exceed the total expense amount.')
     }
     const { error: err } = await supabase.from('person_expenses').insert({
-      user_id: ownerUserId,
+      user_id: person.user_id,
       person_id: id,
       amount: Number(form.amount),
       date: form.date,
