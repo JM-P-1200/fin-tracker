@@ -49,7 +49,7 @@ export default function LoginPage() {
       <section className="relative flex min-h-[34vh] items-center justify-center overflow-hidden bg-[#1d9bf0] lg:min-h-screen">
         <div className="absolute h-[78vw] w-[78vw] max-w-[900px] rounded-full border-[14vw] border-white/10 lg:border-[150px]" />
         <div className="absolute h-[50vw] w-[50vw] max-w-[600px] rotate-45 rounded-[32%] border-[8vw] border-white/10 lg:border-[95px]" />
-        <img src="/favicon.svg" alt="Fin Tracker" className="relative h-28 w-28 rounded-[2rem] shadow-2xl sm:h-36 sm:w-36 lg:h-48 lg:w-48" />
+        <img src="/favicon.svg" alt="Steward Financing" className="relative h-28 w-28 rounded-[2rem] shadow-2xl sm:h-36 sm:w-36 lg:h-48 lg:w-48" />
       </section>
 
       <main className="flex min-h-[66vh] flex-col justify-center px-7 py-10 sm:px-14 lg:min-h-screen lg:px-[10%] xl:px-[14%]">
@@ -121,7 +121,7 @@ export default function LoginPage() {
         </div>
 
         <footer className="mt-12 flex flex-wrap gap-x-4 gap-y-2 text-xs text-slate-500 lg:absolute lg:bottom-5 lg:right-6">
-          <span>Fin Tracker</span><span>Private by default</span><span>Powered by Supabase</span>
+          <span>Steward Financing</span><span>Private by default</span><span>Powered by Supabase</span>
         </footer>
       </main>
     </div>

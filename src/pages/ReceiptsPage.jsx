@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { supabase, RECEIPTS_BUCKET } from '../lib/supabase'
 import { useData } from '../context/DataContext'
 import { scanReceipt } from '../lib/ocr'
@@ -7,7 +8,7 @@ import {
   PageHeader, Card, Button, Field, inputClass, Modal, EmptyState, ErrorNote,
 } from '../components/ui'
 import CategoryFields, {
-  categoryFormDefaults, cleanSubcategories, resolveCategory,
+  categoryFormDefaults, cleanSubcategories, cleanSubcategoryBreakdown, resolveCategory,
 } from '../components/CategoryFields'
 
 const emptyDraft = () => ({
@@ -20,7 +21,10 @@ const emptyDraft = () => ({
 })
 
 export default function ReceiptsPage() {
-  const { receipts, refresh, userId } = useData()
+  const [searchParams] = useSearchParams()
+  const { receipts, people, refresh, userId, ownerUserId, isManagedUser, isDelegatedAdmin, managedPerson } = useData()
+  const ownPeople = people.filter((person) => person.user_id === userId)
+  const requestedPersonId = searchParams.get('person')
   const [error, setError] = useState(null)
   const [scanning, setScanning] = useState(false)
   const [draft, setDraft] = useState(null) // opens the review modal
@@ -45,11 +49,12 @@ export default function ReceiptsPage() {
         ...categoryFormDefaults(DEFAULT_CATEGORIES[0]),
         items: parsed.items,
         ocr_text: text,
+        person_id: isManagedUser ? managedPerson?.id || '' : requestedPersonId || '',
       })
     } catch (err) {
       // OCR failure still lets the user enter the receipt manually.
       setError(`Could not read the image automatically (${err.message}). Enter details below.`)
-      setDraft(emptyDraft())
+      setDraft({ ...emptyDraft(), person_id: isManagedUser ? managedPerson?.id || '' : requestedPersonId || '' })
     } finally {
       setScanning(false)
     }
@@ -58,6 +63,10 @@ export default function ReceiptsPage() {
   async function save() {
     if (!draft.total || Number(draft.total) <= 0) {
       setError('Total must be greater than zero.')
+      return
+    }
+    if (cleanSubcategoryBreakdown(draft).reduce((sum, item) => sum + item.amount, 0) > Number(draft.total)) {
+      setError('Subcategory amounts cannot exceed the receipt total.')
       return
     }
     setSaving(true)
@@ -75,12 +84,14 @@ export default function ReceiptsPage() {
       const { data: receipt, error: rErr } = await supabase
         .from('receipts')
         .insert({
-          user_id: userId,
+          user_id: draft.person_id ? (isManagedUser ? ownerUserId : userId) : userId,
           vendor: draft.vendor || null,
           receipt_date: draft.receipt_date,
           total: Number(draft.total),
           category: resolveCategory(draft),
           subcategories: cleanSubcategories(draft),
+          subcategory_breakdown: cleanSubcategoryBreakdown(draft),
+          person_id: draft.person_id || null,
           image_path: imagePath,
           items: draft.items,
           ocr_text: draft.ocr_text,
@@ -90,16 +101,19 @@ export default function ReceiptsPage() {
       if (rErr) throw rErr
 
       // Mirror the receipt as an expense so money on hand reflects it.
-      const { error: tErr } = await supabase.from('transactions').insert({
-        user_id: userId,
-        type: 'expense',
+      const expenseRecord = {
+        user_id: draft.person_id ? (isManagedUser ? ownerUserId : userId) : userId,
         amount: Number(draft.total),
         description: draft.vendor ? `Receipt — ${draft.vendor}` : 'Receipt',
         category: resolveCategory(draft),
         subcategories: cleanSubcategories(draft),
+        subcategory_breakdown: cleanSubcategoryBreakdown(draft),
         date: draft.receipt_date,
         receipt_id: receipt.id,
-      })
+      }
+      const { error: tErr } = draft.person_id
+        ? await supabase.from('person_expenses').insert({ ...expenseRecord, person_id: draft.person_id })
+        : await supabase.from('transactions').insert({ ...expenseRecord, type: 'expense' })
       if (tErr) throw tErr
 
       setDraft(null)
@@ -150,7 +164,7 @@ export default function ReceiptsPage() {
             <Button onClick={() => fileInput.current?.click()} disabled={scanning}>
               {scanning ? 'Reading receipt…' : '📷 Scan receipt'}
             </Button>
-            <Button variant="secondary" onClick={() => { setFile(null); setDraft(emptyDraft()) }}>
+            <Button variant="secondary" onClick={() => { setFile(null); setDraft({ ...emptyDraft(), person_id: isManagedUser ? managedPerson?.id || '' : requestedPersonId || '' }) }}>
               Add manually
             </Button>
           </div>
@@ -180,6 +194,7 @@ export default function ReceiptsPage() {
               <tr className="border-b border-stone-200 text-left text-xs text-stone-500 uppercase">
                 <th className="p-3 font-medium">Date</th>
                 <th className="p-3 font-medium">Vendor</th>
+                <th className="p-3 font-medium">For</th>
                 <th className="p-3 font-medium">Category</th>
                 <th className="p-3 font-medium">Items</th>
                 <th className="p-3 text-right font-medium">Total</th>
@@ -191,6 +206,7 @@ export default function ReceiptsPage() {
                 <tr key={r.id} className="border-b border-stone-100 last:border-0">
                   <td className="p-3 whitespace-nowrap">{formatDate(r.receipt_date)}</td>
                   <td className="p-3">{r.vendor || '—'}</td>
+                  <td className="p-3">{people.find((person) => person.id === r.person_id)?.name || 'My account'}</td>
                   <td className="p-3">
                     <div>{r.category || '—'}</div>
                     {r.subcategories?.length > 0 && (
@@ -212,12 +228,12 @@ export default function ReceiptsPage() {
                         View
                       </button>
                     )}
-                    <button
+                    {(!isManagedUser || (isDelegatedAdmin && r.user_id === userId)) && <button
                       onClick={() => remove(r)}
                       className="text-red-700 underline-offset-2 hover:underline"
                     >
                       Delete
-                    </button>
+                    </button>}
                   </td>
                 </tr>
               ))}
@@ -238,6 +254,14 @@ export default function ReceiptsPage() {
               : 'Enter the receipt details.'}
           </p>
           <div className="grid gap-3 sm:grid-cols-2">
+            {!isManagedUser && (
+              <Field label="Expense owner">
+                <select className={inputClass} value={draft.person_id || ''} onChange={(e) => setDraft({ ...draft, person_id: e.target.value })}>
+                  <option value="">My account</option>
+                  {ownPeople.map((person) => <option key={person.id} value={person.id}>{person.name} · {person.position || 'Member'}</option>)}
+                </select>
+              </Field>
+            )}
             <Field label="Vendor / store">
               <input
                 className={inputClass}

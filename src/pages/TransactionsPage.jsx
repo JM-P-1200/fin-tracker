@@ -7,7 +7,7 @@ import {
   PageHeader, Card, Button, Field, inputClass, Modal, EmptyState, ErrorNote,
 } from '../components/ui'
 import CategoryFields, {
-  categoryFormDefaults, cleanSubcategories, resolveCategory,
+  categoryFormDefaults, cleanSubcategories, cleanSubcategoryBreakdown, resolveCategory,
 } from '../components/CategoryFields'
 
 const TYPE_LABEL = {
@@ -48,6 +48,10 @@ export default function TransactionsPage() {
       setBusy(false)
       return setError('Enter an amount greater than zero.')
     }
+    if (form.type === 'expense' && cleanSubcategoryBreakdown(form).reduce((sum, item) => sum + item.amount, 0) > amount) {
+      setBusy(false)
+      return setError('Subcategory amounts cannot exceed the total expense amount.')
+    }
     const { error: err } = await supabase.from('transactions').insert({
       user_id: userId,
       type: form.type,
@@ -55,6 +59,7 @@ export default function TransactionsPage() {
       date: form.date,
       category: form.type === 'expense' ? resolveCategory(form) || null : null,
       subcategories: form.type === 'expense' ? cleanSubcategories(form) : [],
+      subcategory_breakdown: form.type === 'expense' ? cleanSubcategoryBreakdown(form) : [],
       description: form.description.trim() || null,
     })
     setBusy(false)

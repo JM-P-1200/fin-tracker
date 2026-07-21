@@ -8,11 +8,12 @@ import {
 } from '../components/ui'
 
 export default function PeoplePage() {
-  const { totals, refresh, userId } = useData()
+  const { totals, refresh, userId, preferences } = useData()
   const [error, setError] = useState(null)
   const [adding, setAdding] = useState(false)
   const [name, setName] = useState('')
   const [note, setNote] = useState('')
+  const [position, setPosition] = useState('Member')
   const [accountEmail, setAccountEmail] = useState('')
   const [enableAccess, setEnableAccess] = useState(false)
   const [managing, setManaging] = useState(null)
@@ -32,6 +33,7 @@ export default function PeoplePage() {
         user_id: userId,
         name: name.trim(),
         note: note.trim() || null,
+        position: position.trim() || 'Member',
         account_email: enableAccess ? accountEmail.trim().toLowerCase() : null,
         access_enabled: enableAccess,
       })
@@ -40,6 +42,7 @@ export default function PeoplePage() {
     setAdding(false)
     setName('')
     setNote('')
+    setPosition('Member')
     setAccountEmail('')
     setEnableAccess(false)
     refresh()
@@ -54,6 +57,7 @@ export default function PeoplePage() {
       account_email: email || null,
       access_enabled: Boolean(email && managing.access_enabled),
       account_user_id: email === managing.originalEmail ? managing.account_user_id : null,
+      position: managing.position?.trim() || 'Member',
     }).eq('id', managing.id)
     setBusy(false)
     if (err) return setError(err.message)
@@ -89,13 +93,13 @@ export default function PeoplePage() {
       />
       <ErrorNote>{error}</ErrorNote>
 
-      {totals.perPerson.length === 0 ? (
+      {totals.perPerson.filter((person) => person.user_id === userId).length === 0 ? (
         <EmptyState>
           No people yet. Add the person you hand money to, then record each handout.
         </EmptyState>
       ) : (
         <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-          {totals.perPerson.map((p) => (
+          {totals.perPerson.filter((person) => person.user_id === userId).map((p) => (
             <Card key={p.id}>
               <div className="flex items-start justify-between">
                 <div>
@@ -103,6 +107,8 @@ export default function PeoplePage() {
                     {p.name}
                   </Link>
                   {p.note && <div className="text-xs text-stone-500">{p.note}</div>}
+                  <div className="mt-1 text-xs font-semibold text-blue-700">{p.position || 'Member'}</div>
+                  <div className="text-[11px] text-stone-400">Added {new Date(p.created_at).toLocaleString()}</div>
                 </div>
                 <Button variant="secondary" onClick={() => { setHandoutFor(p); setDate(todayISO()) }}>
                   Give money
@@ -120,7 +126,7 @@ export default function PeoplePage() {
                 <div>
                   <dt className="text-xs text-stone-500">On hand</dt>
                   <dd className={`font-medium tabular-nums ${p.balance < 0 ? 'text-red-700' : ''}`}>
-                    {formatMoney(p.balance)}
+                    {preferences.hideMoneyOnHand ? '••••••' : formatMoney(p.balance)}
                   </dd>
                 </div>
               </dl>
@@ -136,6 +142,9 @@ export default function PeoplePage() {
               >
                 Manage access
               </button>
+              <Link to={`/receipts?person=${p.id}`} className="ml-3 text-sm text-blue-700 underline-offset-2 hover:underline">
+                Scan receipt
+              </Link>
             </Card>
           ))}
         </div>
@@ -160,6 +169,9 @@ export default function PeoplePage() {
                 onChange={(e) => setNote(e.target.value)}
                 placeholder="e.g. weekly market budget"
               />
+            </Field>
+            <Field label="Position">
+              <input className={inputClass} required value={position} onChange={(e) => setPosition(e.target.value)} placeholder="e.g. Staff, Family member, Manager" />
             </Field>
             <label className="flex items-center gap-2 rounded-lg border border-stone-200 p-3 text-sm">
               <input
@@ -215,8 +227,11 @@ export default function PeoplePage() {
                 />
               </Field>
             )}
+            <Field label="Position">
+              <input className={inputClass} required value={managing.position || ''} onChange={(e) => setManaging({ ...managing, position: e.target.value })} />
+            </Field>
             <div className="rounded-lg bg-sky-50 p-3 text-xs leading-5 text-sky-900">
-              Ask this person to open the Fin Tracker login page and create an account with this exact email.
+              Ask this person to open the Steward Financing login page and create an account with this exact email.
               Their account will automatically open a private view of only their balance and expenses.
             </div>
             {managing.account_user_id && (

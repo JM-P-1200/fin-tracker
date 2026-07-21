@@ -8,7 +8,7 @@ import {
   PageHeader, Card, Button, Field, inputClass, Modal, EmptyState, ErrorNote,
 } from '../components/ui'
 import CategoryFields, {
-  categoryFormDefaults, cleanSubcategories, resolveCategory,
+  categoryFormDefaults, cleanSubcategories, cleanSubcategoryBreakdown, resolveCategory,
 } from '../components/CategoryFields'
 
 export default function PersonDetailPage() {
@@ -42,7 +42,7 @@ export default function PersonDetailPage() {
   if (isManagedUser && !access.enabled) {
     return (
       <EmptyState>
-        Your Fin Tracker access is currently paused by the account owner.{' '}
+        Your Steward Financing access is currently paused by the account owner.{' '}
         <Link to="/settings" className="font-semibold text-blue-700 underline">Open user settings</Link>
       </EmptyState>
     )
@@ -60,6 +60,10 @@ export default function PersonDetailPage() {
     e.preventDefault()
     setBusy(true)
     setError(null)
+    if (cleanSubcategoryBreakdown(form).reduce((sum, item) => sum + item.amount, 0) > Number(form.amount)) {
+      setBusy(false)
+      return setError('Subcategory amounts cannot exceed the total expense amount.')
+    }
     const { error: err } = await supabase.from('person_expenses').insert({
       user_id: ownerUserId,
       person_id: id,
@@ -67,6 +71,7 @@ export default function PersonDetailPage() {
       date: form.date,
       category: resolveCategory(form),
       subcategories: cleanSubcategories(form),
+      subcategory_breakdown: cleanSubcategoryBreakdown(form),
       description: form.description.trim() || null,
     })
     setBusy(false)
@@ -98,10 +103,11 @@ export default function PersonDetailPage() {
     <div>
       <PageHeader
         title={person.name}
-        subtitle={person.note || 'Handout and spending history.'}
+        subtitle={`${person.position || 'Member'} · ${person.note || 'Handout and spending history.'}`}
         action={
           <div className="flex gap-2">
             {(!isManagedUser || (access.enabled && access.addExpenses)) && <Button onClick={() => setAddingExpense(true)}>+ Record their expense</Button>}
+            {(!isManagedUser || access.scanReceipts) && <Link to={`/receipts?person=${person.id}`}><Button variant="secondary">Scan receipt</Button></Link>}
             {!isManagedUser && <Button variant="danger" onClick={removePerson}>Delete person</Button>}
           </div>
         }

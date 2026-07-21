@@ -130,7 +130,7 @@ export default function ImportExportPage() {
 
   return (
     <div>
-      <PageHeader title="Import / Export" subtitle="Back up your records, download a clean template, or map any workbook to Fin Tracker." />
+      <PageHeader title="Import / Export" subtitle="Back up your records, download a clean template, or map any workbook to Steward Financing." />
       <ErrorNote>{error}</ErrorNote>
       {result && <div className="mb-4 rounded-lg border border-green-200 bg-green-50 px-3 py-2 text-sm text-green-800">{result}</div>}
 

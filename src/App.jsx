@@ -55,7 +55,7 @@ function AppRoutes() {
 }
 
 function AuthenticatedRoutes() {
-  const { loading, isManagedUser, managedPerson } = useData()
+  const { loading, isManagedUser, isDelegatedAdmin, managedPerson, access } = useData()
 
   if (loading) {
     return <div className="flex min-h-screen items-center justify-center text-stone-500">Loading…</div>
@@ -66,8 +66,8 @@ function AuthenticatedRoutes() {
     <Layout>
       <Routes>
         {!isManagedUser && <Route path="/" element={<DashboardPage />} />}
-        {!isManagedUser && <Route path="/receipts" element={<ReceiptsPage />} />}
-        {!isManagedUser && <Route path="/people" element={<PeoplePage />} />}
+        {(!isManagedUser || (access.enabled && access.scanReceipts)) && <Route path="/receipts" element={<ReceiptsPage />} />}
+        {(!isManagedUser || (isDelegatedAdmin && access.enabled)) && <Route path="/people" element={<PeoplePage />} />}
         <Route path="/people/:id" element={<PersonDetailPage />} />
         {!isManagedUser && <Route path="/transactions" element={<TransactionsPage />} />}
         {!isManagedUser && <Route path="/import-export" element={<ImportExportPage />} />}

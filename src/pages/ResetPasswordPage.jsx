@@ -26,7 +26,7 @@ export default function ResetPasswordPage() {
   return (
     <main className="flex min-h-screen items-center justify-center bg-slate-50 p-5">
       <form onSubmit={submit} className="w-full max-w-md rounded-3xl border border-slate-200 bg-white p-7 shadow-xl shadow-slate-200/60">
-        <img src="/favicon.svg" alt="Fin Tracker" className="mb-6 h-14 w-14" />
+        <img src="/favicon.svg" alt="Steward Financing" className="mb-6 h-14 w-14" />
         <h1 className="text-3xl font-black tracking-tight">Create a new password</h1>
         <p className="mb-6 mt-2 text-sm leading-6 text-slate-500">Your email link has been verified. Choose a new password for this account.</p>
         <ErrorNote>{error}</ErrorNote>

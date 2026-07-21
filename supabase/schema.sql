@@ -14,10 +14,14 @@ create table if not exists public.people (
   account_email text,
   account_user_id uuid references auth.users (id) on delete set null,
   access_enabled boolean not null default false,
+  position text not null default 'Member',
+  is_admin boolean not null default false,
   can_view_balance boolean not null default true,
   can_view_handouts boolean not null default true,
   can_view_expenses boolean not null default true,
   can_add_expenses boolean not null default true,
+  can_manage_people boolean not null default false,
+  can_scan_receipts boolean not null default false,
   created_at  timestamptz not null default now()
 );
 
@@ -29,6 +33,7 @@ create table if not exists public.user_settings (
     'Health', 'Education', 'Business', 'Personal', 'Other'
   ],
   subcategories jsonb not null default '{}'::jsonb,
+  hide_money_on_hand boolean not null default false,
   updated_at timestamptz not null default now()
 );
 
@@ -41,6 +46,8 @@ create table if not exists public.receipts (
   total        numeric(14, 2) not null default 0,
   category     text,
   subcategories text[] not null default '{}',
+  subcategory_breakdown jsonb not null default '[]'::jsonb,
+  person_id uuid references public.people (id) on delete cascade,
   image_path   text,           -- path inside the "receipts" storage bucket
   items        jsonb not null default '[]'::jsonb,  -- [{ name, qty, price }]
   ocr_text     text,           -- raw OCR output kept for auditing
@@ -59,6 +66,7 @@ create table if not exists public.transactions (
   description text,
   category    text,
   subcategories text[] not null default '{}',
+  subcategory_breakdown jsonb not null default '[]'::jsonb,
   date        date not null default current_date,
   receipt_id  uuid references public.receipts (id) on delete cascade,
   created_at  timestamptz not null default now()
@@ -84,6 +92,8 @@ create table if not exists public.person_expenses (
   description text,
   category    text,
   subcategories text[] not null default '{}',
+  subcategory_breakdown jsonb not null default '[]'::jsonb,
+  receipt_id uuid references public.receipts (id) on delete cascade,
   date        date not null default current_date,
   created_at  timestamptz not null default now()
 );
@@ -98,13 +108,23 @@ create index if not exists idx_people_user          on public.people (user_id);
 alter table public.people add column if not exists account_email text;
 alter table public.people add column if not exists account_user_id uuid references auth.users (id) on delete set null;
 alter table public.people add column if not exists access_enabled boolean not null default false;
+alter table public.people add column if not exists position text not null default 'Member';
+alter table public.people add column if not exists is_admin boolean not null default false;
 alter table public.people add column if not exists can_view_balance boolean not null default true;
 alter table public.people add column if not exists can_view_handouts boolean not null default true;
 alter table public.people add column if not exists can_view_expenses boolean not null default true;
 alter table public.people add column if not exists can_add_expenses boolean not null default true;
+alter table public.people add column if not exists can_manage_people boolean not null default false;
+alter table public.people add column if not exists can_scan_receipts boolean not null default false;
 alter table public.transactions add column if not exists subcategories text[] not null default '{}';
+alter table public.transactions add column if not exists subcategory_breakdown jsonb not null default '[]'::jsonb;
 alter table public.receipts add column if not exists subcategories text[] not null default '{}';
+alter table public.receipts add column if not exists subcategory_breakdown jsonb not null default '[]'::jsonb;
+alter table public.receipts add column if not exists person_id uuid references public.people (id) on delete cascade;
 alter table public.person_expenses add column if not exists subcategories text[] not null default '{}';
+alter table public.person_expenses add column if not exists subcategory_breakdown jsonb not null default '[]'::jsonb;
+alter table public.person_expenses add column if not exists receipt_id uuid references public.receipts (id) on delete cascade;
+alter table public.user_settings add column if not exists hide_money_on_hand boolean not null default false;
 create unique index if not exists idx_people_account_email
   on public.people (lower(account_email)) where account_email is not null and access_enabled;
 
@@ -169,8 +189,23 @@ create policy "linked person insert" on public.person_expenses for insert
     where p.id = person_id
       and p.user_id = person_expenses.user_id
       and p.access_enabled
-      and p.can_add_expenses
+      and (p.can_add_expenses or p.can_scan_receipts)
       and p.account_user_id = auth.uid()
+  ));
+
+drop policy if exists "linked person receipt select" on public.receipts;
+drop policy if exists "linked person receipt insert" on public.receipts;
+create policy "linked person receipt select" on public.receipts for select
+  using (exists (
+    select 1 from public.people p
+    where p.id = person_id and p.account_user_id = auth.uid()
+      and p.access_enabled and (p.can_view_expenses or p.can_scan_receipts)
+  ));
+create policy "linked person receipt insert" on public.receipts for insert
+  with check (exists (
+    select 1 from public.people p
+    where p.id = person_id and p.user_id = receipts.user_id
+      and p.account_user_id = auth.uid() and p.access_enabled and p.can_scan_receipts
   ));
 
 drop policy if exists "owner settings select" on public.user_settings;
@@ -227,9 +262,18 @@ drop policy if exists "receipts read own"   on storage.objects;
 drop policy if exists "receipts write own"  on storage.objects;
 drop policy if exists "receipts update own" on storage.objects;
 drop policy if exists "receipts delete own" on storage.objects;
+drop policy if exists "receipts linked person read" on storage.objects;
 
 create policy "receipts read own" on storage.objects for select
   using (bucket_id = 'receipts' and (storage.foldername(name))[1] = auth.uid()::text);
+
+create policy "receipts linked person read" on storage.objects for select
+  using (bucket_id = 'receipts' and exists (
+    select 1 from public.receipts r
+    join public.people p on p.id = r.person_id
+    where r.image_path = name and p.account_user_id = auth.uid()
+      and p.access_enabled and (p.can_view_expenses or p.can_scan_receipts)
+  ));
 
 create policy "receipts write own" on storage.objects for insert
   with check (bucket_id = 'receipts' and (storage.foldername(name))[1] = auth.uid()::text);

@@ -66,6 +66,7 @@ export default function CategoryFields({ value, onChange }) {
           onClick={() => update({
             useSubcategories: !value.useSubcategories,
             subcategories: value.useSubcategories ? [] : value.subcategories.length ? value.subcategories : [''],
+            subcategoryAmounts: value.useSubcategories ? [] : value.subcategoryAmounts?.length ? value.subcategoryAmounts : [''],
           })}
           className={`relative h-6 w-11 rounded-full transition-colors ${
             value.useSubcategories ? 'bg-sky-500' : 'bg-stone-300'
@@ -85,7 +86,7 @@ export default function CategoryFields({ value, onChange }) {
                 <button
                   key={suggestion}
                   type="button"
-                  onClick={() => !value.subcategories.includes(suggestion) && update({ subcategories: [...value.subcategories, suggestion] })}
+                  onClick={() => !value.subcategories.includes(suggestion) && update({ subcategories: [...value.subcategories, suggestion], subcategoryAmounts: [...(value.subcategoryAmounts || []), ''] })}
                   className="rounded-full border border-blue-200 bg-white px-2.5 py-1 text-xs font-medium text-blue-700 hover:bg-blue-50"
                 >
                   + {suggestion}
@@ -101,11 +102,24 @@ export default function CategoryFields({ value, onChange }) {
                 onChange={(event) => updateSubcategory(index, event.target.value)}
                 placeholder={`Subcategory ${index + 1}`}
               />
+              <input
+                type="number"
+                min="0"
+                step="0.01"
+                className={`${inputClass} w-28 shrink-0`}
+                value={value.subcategoryAmounts?.[index] ?? ''}
+                onChange={(event) => update({
+                  subcategoryAmounts: value.subcategories.map((_, itemIndex) => itemIndex === index ? event.target.value : value.subcategoryAmounts?.[itemIndex] ?? ''),
+                })}
+                placeholder="Amount"
+                aria-label={`Amount for subcategory ${index + 1}`}
+              />
               <button
                 type="button"
                 className="rounded-lg px-2 text-stone-400 hover:bg-white hover:text-red-700"
                 onClick={() => update({
                   subcategories: value.subcategories.filter((_, itemIndex) => itemIndex !== index),
+                  subcategoryAmounts: (value.subcategoryAmounts || []).filter((_, itemIndex) => itemIndex !== index),
                 })}
                 aria-label={`Remove subcategory ${index + 1}`}
               >
@@ -116,7 +130,7 @@ export default function CategoryFields({ value, onChange }) {
           <button
             type="button"
             className="text-sm font-medium text-sky-700 hover:underline"
-            onClick={() => update({ subcategories: [...value.subcategories, ''] })}
+            onClick={() => update({ subcategories: [...value.subcategories, ''], subcategoryAmounts: [...(value.subcategoryAmounts || []), ''] })}
           >
             + Add subcategory
           </button>
@@ -126,17 +140,26 @@ export default function CategoryFields({ value, onChange }) {
   )
 }
 
-export function categoryFormDefaults(category = DEFAULT_CATEGORIES[0], subcategories = []) {
+export function categoryFormDefaults(category = DEFAULT_CATEGORIES[0], subcategories = [], breakdown = []) {
   const isDefault = DEFAULT_CATEGORIES.includes(category)
   return {
     category: isDefault ? category : 'Other',
     otherCategory: isDefault ? '' : category || '',
     useSubcategories: subcategories.length > 0,
     subcategories: subcategories.length ? subcategories : [],
+    subcategoryAmounts: subcategories.map((name) => breakdown.find((entry) => entry.name === name)?.amount ?? ''),
   }
 }
 
 export function cleanSubcategories(form) {
   if (!form.useSubcategories) return []
   return form.subcategories.map((item) => item.trim()).filter(Boolean)
+}
+
+export function cleanSubcategoryBreakdown(form) {
+  if (!form.useSubcategories) return []
+  return form.subcategories.map((name, index) => ({
+    name: name.trim(),
+    amount: Number(form.subcategoryAmounts?.[index]) || 0,
+  })).filter((entry) => entry.name && entry.amount > 0)
 }

@@ -27,7 +27,7 @@ function Switch({ checked, onChange, label, description, disabled = false }) {
 
 export default function SettingsPage() {
   const { session } = useAuth()
-  const { people, refresh, userId, isManagedUser, managedPerson, settings, access } = useData()
+  const { people, refresh, userId, isManagedUser, isDelegatedAdmin, managedPerson, settings, access, preferences } = useData()
   const [accessRows, setAccessRows] = useState([])
   const [categories, setCategories] = useState([])
   const [subcategories, setSubcategories] = useState({})
@@ -39,8 +39,8 @@ export default function SettingsPage() {
   const [busy, setBusy] = useState(false)
 
   useEffect(() => {
-    setAccessRows(people.map((person) => ({ ...person })))
-  }, [people])
+    setAccessRows(people.filter((person) => person.user_id === userId).map((person) => ({ ...person })))
+  }, [people, userId])
 
   useEffect(() => {
     setCategories(settings.categories || [])
@@ -62,6 +62,10 @@ export default function SettingsPage() {
         can_view_handouts: person.can_view_handouts,
         can_view_expenses: person.can_view_expenses,
         can_add_expenses: person.can_add_expenses,
+        can_scan_receipts: person.can_scan_receipts,
+        is_admin: person.is_admin,
+        can_manage_people: person.can_manage_people,
+        position: person.position?.trim() || 'Member',
       }).eq('id', person.id)
       if (updateError) {
         setBusy(false)
@@ -126,6 +130,24 @@ export default function SettingsPage() {
     setNotice('Your password has been changed.')
   }
 
+  async function setHideMoneyOnHand(value) {
+    setBusy(true)
+    setError(null)
+    const { error: saveError } = await supabase.from('user_settings').upsert({
+      user_id: userId,
+      hide_money_on_hand: value,
+      updated_at: new Date().toISOString(),
+    }, { onConflict: 'user_id' })
+    setBusy(false)
+    if (saveError) return setError(saveError.message)
+    await refresh()
+    setNotice(value ? 'Money-on-hand amounts are hidden.' : 'Money-on-hand amounts are visible.')
+  }
+
+  async function signOut() {
+    await supabase.auth.signOut()
+  }
+
   return (
     <div>
       <PageHeader title="User settings" subtitle="Manage account security, people permissions, and expense presets." />
@@ -145,9 +167,12 @@ export default function SettingsPage() {
             </Field>
             <div className="sm:col-span-2"><Button disabled={busy}>{busy ? 'Updating…' : 'Change password'}</Button></div>
           </form>
+          <div className="mt-5 max-w-2xl border-t border-stone-100 pt-4">
+            <Switch checked={preferences.hideMoneyOnHand} onChange={setHideMoneyOnHand} disabled={busy} label="Hide money on hand" description="Mask your balance on the dashboard, navigation, and people cards." />
+          </div>
         </Card>
 
-        {isManagedUser ? (
+        {isManagedUser && (
           <Card>
             <h2 className="text-lg font-bold">My access</h2>
             <p className="mt-1 text-sm text-stone-500">Permissions are managed by the owner for {managedPerson.name}.</p>
@@ -156,6 +181,8 @@ export default function SettingsPage() {
                 ['Account enabled', access.enabled], ['View balance', access.viewBalance],
                 ['View handouts', access.viewHandouts], ['View expenses', access.viewExpenses],
                 ['Record expenses', access.addExpenses],
+                ['Scan receipts', access.scanReceipts], ['Manage people', access.managePeople],
+                ['Administrator', access.admin],
               ].map(([label, enabled]) => (
                 <div key={label} className="flex items-center justify-between rounded-xl border border-stone-200 px-4 py-3 text-sm">
                   <span>{label}</span><span className={enabled ? 'font-semibold text-green-700' : 'text-stone-400'}>{enabled ? 'Enabled' : 'Disabled'}</span>
@@ -163,7 +190,8 @@ export default function SettingsPage() {
               ))}
             </div>
           </Card>
-        ) : (
+        )}
+        {(!isManagedUser || isDelegatedAdmin) && (
           <>
             <Card>
               <div className="flex flex-wrap items-start justify-between gap-3">
@@ -180,7 +208,11 @@ export default function SettingsPage() {
                       <Switch disabled={!person.access_enabled} checked={person.can_view_handouts} onChange={(value) => updateAccess(person.id, 'can_view_handouts', value)} label="View money received" />
                       <Switch disabled={!person.access_enabled} checked={person.can_view_expenses} onChange={(value) => updateAccess(person.id, 'can_view_expenses', value)} label="View expense history" />
                       <Switch disabled={!person.access_enabled} checked={person.can_add_expenses} onChange={(value) => updateAccess(person.id, 'can_add_expenses', value)} label="Record expenses" />
+                      <Switch disabled={!person.access_enabled} checked={person.can_scan_receipts} onChange={(value) => updateAccess(person.id, 'can_scan_receipts', value)} label="Scan receipts" />
+                      <Switch disabled={!person.access_enabled} checked={person.is_admin} onChange={(value) => updateAccess(person.id, 'is_admin', value)} label="Administrator" description="Give this account a separate workspace for managing their own people." />
+                      <Switch disabled={!person.access_enabled || !person.is_admin} checked={person.can_manage_people} onChange={(value) => updateAccess(person.id, 'can_manage_people', value)} label="Manage own people" />
                     </div>
+                    <Field label="Position label"><input className={inputClass} value={person.position || ''} onChange={(event) => updateAccess(person.id, 'position', event.target.value)} /></Field>
                   </div>
                 ))}
                 {accessRows.length === 0 && <p className="text-sm text-stone-500">Add people first, then return here to configure their access.</p>}
@@ -215,6 +247,9 @@ export default function SettingsPage() {
             </Card>
           </>
         )}
+        <div className="pb-24 pt-3 lg:hidden">
+          <Button variant="danger" className="w-full" onClick={signOut}>Sign out</Button>
+        </div>
       </div>
     </div>
   )

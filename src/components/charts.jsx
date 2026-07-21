@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { formatMoney } from '../lib/format'
 
 // Stat tile: headline number, label above, optional support line below.
-export function StatTile({ label, value, support, negative = false }) {
+export function StatTile({ label, value, support, negative = false, hidden = false }) {
   return (
     <div className="rounded-xl border border-stone-200 bg-[var(--viz-surface)] p-4">
       <div className="text-[11px] font-medium tracking-wide text-[var(--viz-ink-muted)] uppercase">
@@ -13,7 +13,7 @@ export function StatTile({ label, value, support, negative = false }) {
           negative ? 'text-[var(--viz-critical)]' : 'text-[var(--viz-ink)]'
         }`}
       >
-        {formatMoney(value)}
+        {hidden ? '••••••' : formatMoney(value)}
       </div>
       {support && <div className="mt-1 text-xs text-[var(--viz-ink-secondary)]">{support}</div>}
     </div>

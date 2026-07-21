@@ -13,11 +13,14 @@ export const SHEETS = {
     ['amount', 'Amount', 12],
     ['category', 'Category', 18],
     ['subcategories_text', 'Subcategories (; separated)', 28],
+    ['subcategory_breakdown_text', 'Subcategory amounts (Name @ Amount; ...)', 42],
     ['description', 'Description', 40],
   ],
   People: [
     ['id', 'ID', 38],
     ['name', 'Name', 24],
+    ['position', 'Position', 20],
+    ['created_at', 'Date/time added', 24],
     ['note', 'Note', 40],
   ],
   Handouts: [
@@ -34,6 +37,7 @@ export const SHEETS = {
     ['amount', 'Amount', 12],
     ['category', 'Category', 18],
     ['subcategories_text', 'Subcategories (; separated)', 28],
+    ['subcategory_breakdown_text', 'Subcategory amounts (Name @ Amount; ...)', 42],
     ['description', 'Description', 40],
   ],
   Receipts: [
@@ -43,6 +47,7 @@ export const SHEETS = {
     ['total', 'Total', 12],
     ['category', 'Category', 18],
     ['subcategories_text', 'Subcategories (; separated)', 28],
+    ['subcategory_breakdown_text', 'Subcategory amounts (Name @ Amount; ...)', 42],
     ['items_text', 'Items (name @ price; ...)', 50],
   ],
 }
@@ -64,10 +69,11 @@ export async function exportWorkbook({ transactions, people, handouts, personExp
   addSheet(workbook, 'Transactions', transactions.map((t) => ({
     id: t.id, date: t.date, type: t.type, amount: Number(t.amount),
     category: t.category || '', subcategories_text: (t.subcategories || []).join('; '),
+    subcategory_breakdown_text: breakdownText(t.subcategory_breakdown),
     description: t.description || '',
   })))
   addSheet(workbook, 'People', people.map((p) => ({
-    id: p.id, name: p.name, note: p.note || '',
+    id: p.id, name: p.name, position: p.position || 'Member', created_at: p.created_at || '', note: p.note || '',
   })))
   addSheet(workbook, 'Handouts', handouts.map((h) => ({
     id: h.id, date: h.date, person_name: personName(h.person_id),
@@ -77,11 +83,13 @@ export async function exportWorkbook({ transactions, people, handouts, personExp
     id: e.id, date: e.date, person_name: personName(e.person_id),
     amount: Number(e.amount), category: e.category || '',
     subcategories_text: (e.subcategories || []).join('; '), description: e.description || '',
+    subcategory_breakdown_text: breakdownText(e.subcategory_breakdown),
   })))
   addSheet(workbook, 'Receipts', receipts.map((r) => ({
     id: r.id, receipt_date: r.receipt_date, vendor: r.vendor || '',
     total: Number(r.total), category: r.category || '',
     subcategories_text: (r.subcategories || []).join('; '),
+    subcategory_breakdown_text: breakdownText(r.subcategory_breakdown),
     items_text: (r.items || []).map((i) => `${i.name} @ ${i.price}`).join('; '),
   })))
 
@@ -153,11 +161,11 @@ export async function inspectWorkbook(file) {
 }
 
 export const IMPORT_TARGETS = {
-  transactions: ['id', 'date', 'type', 'amount', 'category', 'subcategories_text', 'description'],
-  people: ['id', 'name', 'note'],
+  transactions: ['id', 'date', 'type', 'amount', 'category', 'subcategories_text', 'subcategory_breakdown_text', 'description'],
+  people: ['id', 'name', 'position', 'created_at', 'note'],
   handouts: ['id', 'date', 'person_name', 'amount', 'note'],
-  personExpenses: ['id', 'date', 'person_name', 'amount', 'category', 'subcategories_text', 'description'],
-  receipts: ['id', 'receipt_date', 'vendor', 'total', 'category', 'subcategories_text', 'items_text'],
+  personExpenses: ['id', 'date', 'person_name', 'amount', 'category', 'subcategories_text', 'subcategory_breakdown_text', 'description'],
+  receipts: ['id', 'receipt_date', 'vendor', 'total', 'category', 'subcategories_text', 'subcategory_breakdown_text', 'items_text'],
 }
 
 export function mapSheetRows(sheet, target, mapping) {
@@ -198,6 +206,11 @@ const num = (value) => {
 }
 
 const list = (value) => String(value || '').split(/[;,]/).map((item) => item.trim()).filter(Boolean)
+const breakdownText = (entries = []) => entries.map((entry) => `${entry.name} @ ${entry.amount}`).join('; ')
+const breakdown = (value) => String(value || '').split(';').map((item) => item.trim()).filter(Boolean).map((item) => {
+  const match = item.match(/^(.*)@\s*([\d.,-]+)$/)
+  return match ? { name: match[1].trim(), amount: num(match[2]) } : null
+}).filter((item) => item?.name && item.amount > 0)
 
 function normalizeRows(target, rows) {
   if (target === 'transactions') return rows.map((row) => ({
@@ -207,10 +220,11 @@ function normalizeRows(target, rows) {
     amount: num(row.amount),
     category: row.category || null,
     subcategories: list(row.subcategories_text),
+    subcategory_breakdown: breakdown(row.subcategory_breakdown_text),
     description: row.description || null,
   })).filter((row) => row.amount !== 0)
   if (target === 'people') return rows.map((row) => ({
-    id: row.id || null, name: row.name, note: row.note || null,
+    id: row.id || null, name: row.name, position: row.position || 'Member', created_at: row.created_at || undefined, note: row.note || null,
   })).filter((row) => row.name)
   if (target === 'handouts') return rows.map((row) => ({
     id: row.id || null, date: row.date || todayISO(), person_name: row.person_name,
@@ -220,11 +234,13 @@ function normalizeRows(target, rows) {
     id: row.id || null, date: row.date || todayISO(), person_name: row.person_name,
     amount: num(row.amount), category: row.category || null,
     subcategories: list(row.subcategories_text), description: row.description || null,
+    subcategory_breakdown: breakdown(row.subcategory_breakdown_text),
   })).filter((row) => row.person_name && row.amount > 0)
   if (target === 'receipts') return rows.map((row) => ({
     id: row.id || null, receipt_date: row.receipt_date || todayISO(),
     vendor: row.vendor || null, total: num(row.total), category: row.category || null,
     subcategories: list(row.subcategories_text),
+    subcategory_breakdown: breakdown(row.subcategory_breakdown_text),
     items: (row.items_text || '').split(';').map((item) => item.trim()).filter(Boolean).map((item) => {
       const match = item.match(/^(.*)@\s*([\d.,-]+)$/)
       return match ? { name: match[1].trim(), price: num(match[2]) } : { name: item, price: 0 }

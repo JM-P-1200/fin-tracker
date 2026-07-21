@@ -20,6 +20,7 @@ export function DataProvider({ children }) {
     handouts: [],
     personExpenses: [],
     settings: { categories: DEFAULT_CATEGORIES, subcategories: {} },
+    preferences: { hideMoneyOnHand: false },
   })
 
   const refresh = useCallback(async () => {
@@ -43,13 +44,13 @@ export function DataProvider({ children }) {
       const managedPerson = people.data.find(
         (person) => person.account_user_id === userId && person.user_id !== userId,
       ) || null
-      const settingsOwnerId = managedPerson?.user_id || userId
-      const { data: settingsRow, error: settingsError } = await supabase
-        .from('user_settings')
-        .select('categories, subcategories')
-        .eq('user_id', settingsOwnerId)
-        .maybeSingle()
-      if (settingsError) throw settingsError
+      const settingsOwnerId = managedPerson?.is_admin ? userId : managedPerson?.user_id || userId
+      const [settingsResponse, preferencesResponse] = await Promise.all([
+        supabase.from('user_settings').select('categories, subcategories').eq('user_id', settingsOwnerId).maybeSingle(),
+        supabase.from('user_settings').select('hide_money_on_hand').eq('user_id', userId).maybeSingle(),
+      ])
+      if (settingsResponse.error) throw settingsResponse.error
+      if (preferencesResponse.error) throw preferencesResponse.error
       setState({
         loading: false,
         error: null,
@@ -58,7 +59,8 @@ export function DataProvider({ children }) {
         people: people.data,
         handouts: handouts.data,
         personExpenses: personExpenses.data,
-        settings: settingsRow || { categories: DEFAULT_CATEGORIES, subcategories: {} },
+        settings: settingsResponse.data || { categories: DEFAULT_CATEGORIES, subcategories: {} },
+        preferences: { hideMoneyOnHand: preferencesResponse.data?.hide_money_on_hand || false },
       })
     } catch (err) {
       setState((s) => ({ ...s, loading: false, error: err.message || 'Failed to load data' }))
@@ -111,6 +113,7 @@ export function DataProvider({ children }) {
     userId,
     managedPerson,
     isManagedUser: Boolean(managedPerson),
+    isDelegatedAdmin: Boolean(managedPerson?.is_admin && managedPerson?.can_manage_people),
     ownerUserId: managedPerson?.user_id || userId,
     access: managedPerson ? {
       enabled: managedPerson.access_enabled,
@@ -118,8 +121,12 @@ export function DataProvider({ children }) {
       viewHandouts: managedPerson.can_view_handouts,
       viewExpenses: managedPerson.can_view_expenses,
       addExpenses: managedPerson.can_add_expenses,
+      managePeople: managedPerson.can_manage_people,
+      scanReceipts: managedPerson.can_scan_receipts,
+      admin: managedPerson.is_admin,
     } : {
       enabled: true, viewBalance: true, viewHandouts: true, viewExpenses: true, addExpenses: true,
+      managePeople: true, scanReceipts: true, admin: true,
     },
   }
   return <DataContext.Provider value={value}>{children}</DataContext.Provider>

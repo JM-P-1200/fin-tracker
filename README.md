@@ -1,4 +1,4 @@
-# Fin Tracker
+# Steward Financing
 
 A personal finance web app for tracking **receipts, allowances, and money on hand**.
 
