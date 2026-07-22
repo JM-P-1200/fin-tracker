@@ -84,12 +84,12 @@ export default function TransactionsPage() {
         title="Cash In / Out"
         subtitle="Record money you receive, personal expenses without a receipt, and balance corrections."
         action={
-          <div className="flex flex-wrap gap-2">
-            <Button onClick={() => setForm(emptyForm('cash_in'))}>+ Cash in</Button>
-            <Button variant="secondary" onClick={() => setForm(emptyForm('expense'))}>
+          <div className="grid w-full grid-cols-3 gap-2 sm:flex sm:w-auto sm:flex-wrap">
+            <Button className="px-2 sm:px-3.5" onClick={() => setForm(emptyForm('cash_in'))}>+ Cash in</Button>
+            <Button className="px-2 sm:px-3.5" variant="secondary" onClick={() => setForm(emptyForm('expense'))}>
               + Expense
             </Button>
-            <Button variant="secondary" onClick={() => setForm(emptyForm('adjustment'))}>
+            <Button className="px-2 sm:px-3.5" variant="secondary" onClick={() => setForm(emptyForm('adjustment'))}>
               ± Adjustment
             </Button>
           </div>
@@ -104,12 +104,13 @@ export default function TransactionsPage() {
         </EmptyState>
       ) : (
         <Card className="overflow-x-auto p-0">
-          <table className="w-full text-sm">
+          <table className="w-full min-w-[900px] text-sm">
             <thead>
               <tr className="border-b border-stone-200 text-left text-xs text-stone-500 uppercase">
                 <th className="p-3 font-medium">Date</th>
                 <th className="p-3 font-medium">Type</th>
                 <th className="p-3 font-medium">Category</th>
+                <th className="p-3 font-medium">Subcategories</th>
                 <th className="p-3 font-medium">Description</th>
                 <th className="p-3 text-right font-medium">Amount</th>
                 <th className="p-3" />
@@ -128,11 +129,18 @@ export default function TransactionsPage() {
                         {label.text}
                       </span>
                     </td>
+                    <td className="p-3 font-medium">{t.category || '—'}</td>
                     <td className="p-3">
-                      <div>{t.category || '—'}</div>
-                      {t.subcategories?.length > 0 && (
-                        <div className="mt-1 text-xs text-stone-400">{t.subcategories.join(' · ')}</div>
-                      )}
+                      {t.subcategory_breakdown?.length > 0 ? (
+                        <div className="space-y-1">{t.subcategory_breakdown.map((item) => (
+                          <div key={`${item.name}-${item.amount}`} className="flex max-w-[220px] justify-between gap-3 text-xs">
+                            <span className="truncate text-stone-600">{item.name}</span>
+                            <span className="shrink-0 font-medium tabular-nums">{formatMoney(item.amount)}</span>
+                          </div>
+                        ))}</div>
+                      ) : t.subcategories?.length > 0 ? (
+                        <div className="text-xs text-stone-500">{t.subcategories.join(' · ')}</div>
+                      ) : <span className="text-stone-400">—</span>}
                     </td>
                     <td className="max-w-[280px] truncate p-3 text-stone-600">
                       {t.description || '—'}
@@ -171,8 +179,9 @@ export default function TransactionsPage() {
                 : 'Balance adjustment'
           }
           onClose={() => setForm(null)}
+          wide={form.type === 'expense'}
         >
-          <form onSubmit={save} className="space-y-3">
+          <form onSubmit={save} className="min-w-0 space-y-4">
             <Field label={form.type === 'adjustment' ? 'Amount (negative to reduce)' : 'Amount'}>
               <input
                 type="number"
@@ -202,7 +211,7 @@ export default function TransactionsPage() {
                 }
               />
             </Field>
-            <div className="flex justify-end gap-2 pt-2">
+            <div className="sticky bottom-0 -mx-4 flex justify-end gap-2 border-t border-stone-100 bg-white px-4 pb-1 pt-3 sm:static sm:mx-0 sm:border-0 sm:p-0 sm:pt-2">
               <Button variant="secondary" type="button" onClick={() => setForm(null)}>
                 Cancel
               </Button>

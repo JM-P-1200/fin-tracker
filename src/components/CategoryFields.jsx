@@ -17,6 +17,8 @@ export default function CategoryFields({ value, onChange }) {
       : configuredCategories
   }, [value.category, configuredCategories])
   const suggestions = settings?.subcategories?.[value.category] || []
+  const allocated = (value.subcategoryAmounts || []).reduce((sum, amount) => sum + (Number(amount) || 0), 0)
+  const total = Number(value.amount ?? value.total) || 0
 
   function update(patch) {
     onChange({ ...value, ...patch })
@@ -54,7 +56,7 @@ export default function CategoryFields({ value, onChange }) {
         </Field>
       )}
 
-      <label className="flex cursor-pointer items-center justify-between gap-4 text-sm">
+      <div className="flex items-center justify-between gap-4 rounded-lg border border-stone-200 bg-white px-3 py-2.5 text-sm">
         <span>
           <span className="block font-medium text-stone-700">Multiple subcategories</span>
           <span className="block text-xs text-stone-500">Add more detail without changing the main category.</span>
@@ -68,15 +70,15 @@ export default function CategoryFields({ value, onChange }) {
             subcategories: value.useSubcategories ? [] : value.subcategories.length ? value.subcategories : [''],
             subcategoryAmounts: value.useSubcategories ? [] : value.subcategoryAmounts?.length ? value.subcategoryAmounts : [''],
           })}
-          className={`relative h-6 w-11 rounded-full transition-colors ${
+          className={`relative h-7 w-12 shrink-0 rounded-full transition-colors focus:outline-none focus:ring-2 focus:ring-blue-200 ${
             value.useSubcategories ? 'bg-sky-500' : 'bg-stone-300'
           }`}
         >
-          <span className={`absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition-transform ${
-            value.useSubcategories ? 'translate-x-5' : 'translate-x-0.5'
+          <span className={`absolute top-1 h-5 w-5 rounded-full bg-white shadow transition-transform ${
+            value.useSubcategories ? 'translate-x-6' : 'translate-x-1'
           }`} />
         </button>
-      </label>
+      </div>
 
       {value.useSubcategories && (
         <div className="space-y-2">
@@ -94,29 +96,32 @@ export default function CategoryFields({ value, onChange }) {
               ))}
             </div>
           )}
+          <div className="grid grid-cols-[minmax(0,1fr)_7rem_2.5rem] gap-2 px-0.5 text-[11px] font-semibold uppercase tracking-wide text-stone-500">
+            <span>Subcategory</span><span>Amount</span><span />
+          </div>
           {value.subcategories.map((subcategory, index) => (
-            <div key={index} className="flex gap-2">
+            <div key={index} className="grid min-w-0 grid-cols-[minmax(0,1fr)_7rem_2.5rem] items-center gap-2">
               <input
-                className={inputClass}
+                className={`${inputClass} min-w-0`}
                 value={subcategory}
                 onChange={(event) => updateSubcategory(index, event.target.value)}
-                placeholder={`Subcategory ${index + 1}`}
+                placeholder="e.g. Vegetables"
               />
               <input
                 type="number"
                 min="0"
                 step="0.01"
-                className={`${inputClass} w-28 shrink-0`}
+                className={`${inputClass} min-w-0`}
                 value={value.subcategoryAmounts?.[index] ?? ''}
                 onChange={(event) => update({
                   subcategoryAmounts: value.subcategories.map((_, itemIndex) => itemIndex === index ? event.target.value : value.subcategoryAmounts?.[itemIndex] ?? ''),
                 })}
-                placeholder="Amount"
+                placeholder="0.00"
                 aria-label={`Amount for subcategory ${index + 1}`}
               />
               <button
                 type="button"
-                className="rounded-lg px-2 text-stone-400 hover:bg-white hover:text-red-700"
+                className="flex h-10 w-10 items-center justify-center rounded-lg text-stone-400 hover:bg-white hover:text-red-700"
                 onClick={() => update({
                   subcategories: value.subcategories.filter((_, itemIndex) => itemIndex !== index),
                   subcategoryAmounts: (value.subcategoryAmounts || []).filter((_, itemIndex) => itemIndex !== index),
@@ -127,6 +132,10 @@ export default function CategoryFields({ value, onChange }) {
               </button>
             </div>
           ))}
+          <div className="flex flex-wrap justify-between gap-2 rounded-lg bg-white px-3 py-2 text-xs">
+            <span className="text-stone-500">Allocated: <strong className="text-stone-800">{allocated.toFixed(2)}</strong></span>
+            {total > 0 && <span className={allocated > total ? 'font-semibold text-red-700' : 'text-stone-500'}>Remaining: <strong>{(total - allocated).toFixed(2)}</strong></span>}
+          </div>
           <button
             type="button"
             className="text-sm font-medium text-sky-700 hover:underline"
