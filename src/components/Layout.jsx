@@ -13,14 +13,14 @@ const DESKTOP_NAV = [
   { to: '/transactions', label: 'Cash In / Out', icon: 'money' },
   { to: '/import-export', label: 'Import / Export', icon: 'file' },
   { to: '/coming-soon', label: 'Coming Soon', icon: 'spark' },
-  { to: '/settings', label: 'User settings', icon: 'settings' },
+  { to: '/finance-settings', label: 'Finance settings', icon: 'settings' },
 ]
 
 const MOBILE_NAV = [
   { to: '/', label: 'Home', icon: 'home', end: true },
   { to: '/people', label: 'People', icon: 'people' },
   { to: '/receipts', label: 'Receipts', icon: 'receipt' },
-  { to: '/settings', label: 'Settings', icon: 'settings' },
+  { to: '/finance-settings', label: 'Settings', icon: 'settings' },
 ]
 
 export default function Layout({ children }) {
@@ -29,20 +29,20 @@ export default function Layout({ children }) {
   const { totals, isManagedUser, isDelegatedAdmin, managedPerson, access, preferences } = useData()
   const [collapsed, setCollapsed] = useState(() => localStorage.getItem('fin-sidebar-collapsed') === 'true')
   const [quickMenu, setQuickMenu] = useState(false)
-  const managedHome = managedPerson ? `/people/${managedPerson.id}` : '/settings'
+  const managedHome = managedPerson ? `/people/${managedPerson.id}` : '/finance-settings'
   const desktopNav = isManagedUser
     ? [
         { to: managedHome, label: 'My balance', icon: 'money', end: true },
         ...(isDelegatedAdmin && access.enabled ? [{ to: '/people', label: 'My people', icon: 'people' }] : []),
         ...(access.enabled && access.scanReceipts ? [{ to: '/receipts', label: 'Receipts', icon: 'receipt' }] : []),
-        { to: '/settings', label: 'User settings', icon: 'settings' },
+        { to: '/finance-settings', label: 'Finance settings', icon: 'settings' },
       ]
     : DESKTOP_NAV
   const mobileNav = isManagedUser
     ? [
         { to: managedHome, label: 'Balance', icon: 'money', end: true },
         ...(isDelegatedAdmin && access.enabled ? [{ to: '/people', label: 'People', icon: 'people' }] : []),
-        { to: '/settings', label: 'Settings', icon: 'settings' },
+        { to: '/finance-settings', label: 'Settings', icon: 'settings' },
       ]
     : MOBILE_NAV
   const displayedBalance = isManagedUser
@@ -101,7 +101,7 @@ export default function Layout({ children }) {
 
       <div className="min-w-0 flex-1">
         <header className="sticky top-0 z-30 flex h-16 items-center justify-between border-b border-stone-200 bg-white/95 px-4 backdrop-blur lg:hidden">
-          <div className="flex items-center gap-2"><img src="/favicon.svg" alt="" className="h-9 w-9" /><div><div className="text-sm font-black">Steward Financing</div><div className="text-[10px] text-stone-500">{isDelegatedAdmin ? 'Delegated admin' : isManagedUser ? managedPerson?.position || 'Personal account' : 'Admin account'}</div></div></div>
+          <div className="flex items-center gap-2"><img src="/favicon.svg" alt="" className="h-9 w-9" /><div><div className="text-sm font-black">Steward Financing</div><div className="text-[10px] text-stone-500">{isDelegatedAdmin ? 'Finance superadmin' : isManagedUser ? managedPerson?.position || 'Personal account' : 'Finance superadmin'}</div></div></div>
           <div className="text-right"><div className="text-[9px] font-bold uppercase tracking-wider text-stone-400">{isManagedUser ? 'My balance' : 'On hand'}</div><div className="text-sm font-black text-blue-900">{hideBalance ? '••••••' : formatMoney(displayedBalance)}</div></div>
         </header>
         <main className="p-4 pb-28 sm:p-6 sm:pb-28 lg:p-8 lg:pb-8">{children}</main>

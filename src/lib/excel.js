@@ -100,7 +100,7 @@ export async function exportWorkbook({ transactions, people, handouts, personExp
   const url = URL.createObjectURL(blob)
   const a = document.createElement('a')
   a.href = url
-  a.download = `fin-tracker-${todayISO()}.xlsx`
+  a.download = `steward-financing-${todayISO()}.xlsx`
   a.click()
   URL.revokeObjectURL(url)
 }
@@ -124,7 +124,7 @@ export async function exportTemplateWorkbook() {
     { sheet: 'PersonExpenses', required: 'Date, Person, Amount', notes: 'Separate multiple subcategories with semicolons.' },
     { sheet: 'Receipts', required: 'Date, Total', notes: 'Items format: Item name @ 10.00; Another item @ 20.00.' },
   ])
-  await downloadWorkbook(workbook, 'fin-tracker-import-template.xlsx')
+  await downloadWorkbook(workbook, 'steward-financing-import-template.xlsx')
 }
 
 async function downloadWorkbook(workbook, filename) {

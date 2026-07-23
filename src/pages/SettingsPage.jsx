@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { Link } from 'react-router-dom'
 import { supabase } from '../lib/supabase'
 import { useAuth } from '../context/AuthContext'
 import { useData } from '../context/DataContext'
@@ -41,7 +42,7 @@ export default function SettingsPage() {
 
   useEffect(() => {
     const managedIds = new Set(peopleManagers.filter((link) => link.manager_user_id === userId && link.active).map((link) => link.person_id))
-    setAccessRows(people.filter((person) => person.user_id === userId || managedIds.has(person.id)).map((person) => ({ ...person })))
+    setAccessRows(people.filter((person) => person.user_id === userId || managedIds.has(person.id)).map((person) => ({ ...person, originalAccountEmail: person.account_email || '' })))
   }, [people, peopleManagers, userId])
 
   useEffect(() => {
@@ -58,8 +59,11 @@ export default function SettingsPage() {
     setError(null)
     setNotice(null)
     for (const person of accessRows) {
+      const normalizedEmail = person.access_enabled ? (person.account_email || '').trim().toLowerCase() : null
       const { error: updateError } = await supabase.from('people').update({
-        access_enabled: person.access_enabled,
+        account_email: normalizedEmail || null,
+        account_user_id: normalizedEmail === person.originalAccountEmail ? person.account_user_id : null,
+        access_enabled: Boolean(normalizedEmail && person.access_enabled),
         can_view_balance: person.can_view_balance,
         can_view_handouts: person.can_view_handouts,
         can_view_expenses: person.can_view_expenses,
@@ -180,7 +184,11 @@ export default function SettingsPage() {
 
   return (
     <div>
-      <PageHeader title="User settings" subtitle="Manage account security, people permissions, and expense presets." />
+      <PageHeader
+        title="Finance Settings"
+        subtitle="Manage finance accounts, people permissions, privacy, and expense presets."
+        action={(!isManagedUser || isDelegatedAdmin) && <Link to="/people"><Button>+ Add or manage people</Button></Link>}
+      />
       <ErrorNote>{error}</ErrorNote>
       {notice && <div className="mb-4 rounded-xl border border-green-200 bg-green-50 px-4 py-3 text-sm text-green-800">{notice}</div>}
 
@@ -212,7 +220,7 @@ export default function SettingsPage() {
                 ['View handouts', access.viewHandouts], ['View expenses', access.viewExpenses],
                 ['Record expenses', access.addExpenses],
                 ['Scan receipts', access.scanReceipts], ['Manage people', access.managePeople],
-                ['Administrator', access.admin],
+                ['Finance superadmin', access.admin],
               ].map(([label, enabled]) => (
                 <div key={label} className="flex items-center justify-between rounded-xl border border-stone-200 px-4 py-3 text-sm">
                   <span>{label}</span><span className={enabled ? 'font-semibold text-green-700' : 'text-stone-400'}>{enabled ? 'Enabled' : 'Disabled'}</span>
@@ -225,7 +233,7 @@ export default function SettingsPage() {
           <>
             <Card>
               <div className="flex flex-wrap items-start justify-between gap-3">
-                <div><h2 className="text-lg font-bold">People access</h2><p className="mt-1 text-sm text-stone-500">Control exactly what each linked account can see and do.</p></div>
+                <div><h2 className="text-lg font-bold">People access</h2><p className="mt-1 text-sm text-stone-500">Create or link finance accounts, control access, and appoint Finance Superadmins.</p></div>
                 <Button onClick={savePeopleAccess} disabled={busy}>{busy ? 'Saving…' : 'Save access'}</Button>
               </div>
               <div className="mt-4 grid gap-4 xl:grid-cols-2">
@@ -233,20 +241,21 @@ export default function SettingsPage() {
                   <div key={person.id} className="rounded-2xl border border-stone-200 p-4">
                     <div className="mb-2 flex items-center justify-between"><div><div className="font-bold">{person.name}</div><div className="text-xs text-stone-500">{person.account_email || 'No account email assigned'}</div></div><span className={`rounded-full px-2 py-1 text-xs font-semibold ${person.user_id !== userId ? 'bg-violet-100 text-violet-700' : person.account_user_id ? 'bg-green-100 text-green-700' : 'bg-stone-100 text-stone-500'}`}>{person.user_id !== userId ? 'Co-managed' : person.account_user_id ? 'Linked' : 'Not linked'}</span></div>
                     <Switch checked={person.access_enabled} onChange={(value) => updateAccess(person.id, 'access_enabled', value)} label="Account access" description="Master switch for this person." />
+                    {person.access_enabled && <Field label="Finance account email"><input type="email" className={inputClass} value={person.account_email || ''} onChange={(event) => updateAccess(person.id, 'account_email', event.target.value)} placeholder="person@example.com" /><span className="mt-1 block text-xs text-stone-500">The person signs up or signs in with this email; existing finance data remains attached to this person.</span></Field>}
                     <div className="divide-y divide-stone-100 pl-3">
                       <Switch disabled={!person.access_enabled} checked={person.can_view_balance} onChange={(value) => updateAccess(person.id, 'can_view_balance', value)} label="View balance" />
                       <Switch disabled={!person.access_enabled} checked={person.can_view_handouts} onChange={(value) => updateAccess(person.id, 'can_view_handouts', value)} label="View money received" />
                       <Switch disabled={!person.access_enabled} checked={person.can_view_expenses} onChange={(value) => updateAccess(person.id, 'can_view_expenses', value)} label="View expense history" />
                       <Switch disabled={!person.access_enabled} checked={person.can_add_expenses} onChange={(value) => updateAccess(person.id, 'can_add_expenses', value)} label="Record expenses" />
-                      <Switch disabled={!person.access_enabled} checked={person.can_scan_receipts} onChange={(value) => updateAccess(person.id, 'can_scan_receipts', value)} label="Scan receipts" />
-                      <Switch disabled={!person.access_enabled} checked={person.is_admin} onChange={(value) => updateAccess(person.id, 'is_admin', value)} label="Administrator" description="Give this account a separate workspace for managing their own people." />
-                      <Switch disabled={!person.access_enabled || !person.is_admin} checked={person.can_manage_people} onChange={(value) => updateAccess(person.id, 'can_manage_people', value)} label="Manage own people" />
+                      <Switch disabled={!person.access_enabled} checked={person.can_scan_receipts} onChange={(value) => updateAccess(person.id, 'can_scan_receipts', value)} label="Scan receipts for this person" description="Show receipt camera/upload access in their finance account." />
+                      <Switch disabled={!person.access_enabled} checked={person.is_admin} onChange={(value) => updateAccess(person.id, 'is_admin', value)} label="Finance superadmin" description="Give this linked account its own finance-management workspace." />
+                      <Switch disabled={!person.access_enabled || !person.is_admin} checked={person.can_manage_people} onChange={(value) => updateAccess(person.id, 'can_manage_people', value)} label="Manage own and co-managed people" description="Reveal People, receipt scanning, and access-management features for this superadmin." />
                     </div>
                     <Field label="Position label"><input className={inputClass} value={person.position || ''} onChange={(event) => updateAccess(person.id, 'position', event.target.value)} /></Field>
                     {person.user_id === userId && (
                       <div className="mt-4 border-t border-stone-100 pt-4">
                         <div className="text-sm font-bold">Co-managers</div>
-                        <p className="mb-2 text-xs text-stone-500">Share this same person and their existing history with another administrator account.</p>
+                        <p className="mb-2 text-xs text-stone-500">Sync this same person and their existing history with another Finance Superadmin account.</p>
                         {peopleManagers.filter((link) => link.person_id === person.id).map((link) => (
                           <div key={link.id} className="mb-2 flex items-center justify-between rounded-lg bg-stone-50 px-3 py-2 text-xs">
                             <span>{link.manager_email} {link.manager_user_id ? '· Synced' : '· Awaiting sign-in'}</span>

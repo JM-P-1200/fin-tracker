@@ -43,7 +43,7 @@ export default function PersonDetailPage() {
     return (
       <EmptyState>
         Your Steward Financing access is currently paused by the account owner.{' '}
-        <Link to="/settings" className="font-semibold text-blue-700 underline">Open user settings</Link>
+        <Link to="/finance-settings" className="font-semibold text-blue-700 underline">Open Finance Settings</Link>
       </EmptyState>
     )
   }

@@ -72,7 +72,8 @@ function AuthenticatedRoutes() {
         {!isManagedUser && <Route path="/transactions" element={<TransactionsPage />} />}
         {!isManagedUser && <Route path="/import-export" element={<ImportExportPage />} />}
         {!isManagedUser && <Route path="/coming-soon" element={<ComingSoonPage />} />}
-        <Route path="/settings" element={<SettingsPage />} />
+        <Route path="/finance-settings" element={<SettingsPage />} />
+        <Route path="/settings" element={<Navigate to="/finance-settings" replace />} />
         <Route path="*" element={<Navigate to={home} replace />} />
       </Routes>
     </Layout>
