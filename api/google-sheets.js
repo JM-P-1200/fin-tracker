@@ -1,4 +1,3 @@
-import crypto from 'node:crypto'
 import { createClient } from '@supabase/supabase-js'
 
 const DEFINITIONS = [
@@ -15,30 +14,8 @@ const DEFINITIONS = [
 const jsonColumns = new Set(['subcategories', 'subcategory_breakdown'])
 const booleanColumns = new Set(['access_enabled', 'active'])
 const numberColumns = new Set(['amount', 'total', 'budget', 'sort_order'])
-const base64url = (value) => Buffer.from(value).toString('base64url')
-
-async function googleAccessToken() {
-  const email = process.env.GOOGLE_SERVICE_ACCOUNT_EMAIL
-  const privateKey = process.env.GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY?.replace(/\\n/g, '\n')
-  if (!email || !privateKey) throw new Error('Google service-account environment variables are not configured.')
-  const now = Math.floor(Date.now() / 1000)
-  const header = base64url(JSON.stringify({ alg: 'RS256', typ: 'JWT' }))
-  const claims = base64url(JSON.stringify({ iss: email, scope: 'https://www.googleapis.com/auth/spreadsheets', aud: 'https://oauth2.googleapis.com/token', iat: now, exp: now + 3600 }))
-  const signature = crypto.sign('RSA-SHA256', Buffer.from(`${header}.${claims}`), privateKey).toString('base64url')
-  const result = await fetch('https://oauth2.googleapis.com/token', { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer', assertion: `${header}.${claims}.${signature}` }) })
-  const body = await result.json()
-  if (!result.ok) throw new Error(body.error_description || 'Google authentication failed.')
-  return body.access_token
-}
-
-async function googleRequest(token, url, options = {}) {
-  const result = await fetch(url, { ...options, headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json', ...(options.headers || {}) } })
-  const body = await result.json().catch(() => ({}))
-  if (!result.ok) throw new Error(body.error?.message || 'Google Sheets request failed.')
-  return body
-}
-
 const encodeCell = (value) => value == null ? '' : typeof value === 'object' ? JSON.stringify(value) : value
+
 function decodeCell(column, value) {
   if (value === '' || value == null) return null
   if (jsonColumns.has(column)) { try { return JSON.parse(value) } catch { return column === 'subcategories' ? String(value).split(';').map((item) => item.trim()).filter(Boolean) : [] } }
@@ -47,35 +24,34 @@ function decodeCell(column, value) {
   return value
 }
 
-async function ensureSheets(token, spreadsheetId) {
-  const metadata = await googleRequest(token, `https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}?fields=sheets.properties.title`)
-  const existing = new Set((metadata.sheets || []).map((sheet) => sheet.properties.title))
-  const requests = DEFINITIONS.filter(([title]) => !existing.has(title)).map(([title]) => ({ addSheet: { properties: { title } } }))
-  if (requests.length) await googleRequest(token, `https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}:batchUpdate`, { method: 'POST', body: JSON.stringify({ requests }) })
+async function appsScriptRequest(payload) {
+  const url = process.env.GOOGLE_APPS_SCRIPT_URL
+  const secret = process.env.GOOGLE_APPS_SCRIPT_SECRET
+  if (!url || !secret) throw new Error('Google Apps Script URL and secret are not configured in Vercel.')
+  const result = await fetch(url, { method: 'POST', headers: { 'content-type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ ...payload, secret }), redirect: 'follow' })
+  const body = await result.json().catch(() => ({}))
+  if (!result.ok || !body.ok) throw new Error(body.error || 'Google Apps Script sync failed.')
+  return body
 }
 
-async function pushToSheet(supabase, token, spreadsheetId, userId) {
-  await ensureSheets(token, spreadsheetId)
-  const data = []
+async function pushToSheet(supabase, spreadsheetId, userId) {
+  const datasets = []
   for (const [title, table, columns] of DEFINITIONS) {
     const { data: rows, error } = await supabase.from(table).select(columns.join(',')).eq('user_id', userId)
     if (error) throw error
-    data.push({ range: `${title}!A1`, values: [columns, ...(rows || []).map((row) => columns.map((column) => encodeCell(row[column])))] })
+    datasets.push({ title, columns, rows: (rows || []).map((row) => columns.map((column) => encodeCell(row[column]))) })
   }
-  await googleRequest(token, `https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}/values:batchClear`, { method: 'POST', body: JSON.stringify({ ranges: DEFINITIONS.map(([title]) => `${title}!A:Z`) }) })
-  return googleRequest(token, `https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}/values:batchUpdate`, { method: 'POST', body: JSON.stringify({ valueInputOption: 'RAW', data }) })
+  return appsScriptRequest({ action: 'write', spreadsheetId, datasets })
 }
 
-async function pullFromSheet(supabase, token, spreadsheetId, userId) {
-  const ranges = DEFINITIONS.map(([title]) => `ranges=${encodeURIComponent(`${title}!A:Z`)}`).join('&')
-  const result = await googleRequest(token, `https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}/values:batchGet?${ranges}`)
+async function pullFromSheet(supabase, spreadsheetId, userId) {
+  const result = await appsScriptRequest({ action: 'read', spreadsheetId, sheets: DEFINITIONS.map(([title]) => ({ title })) })
   let importedRows = 0
-  for (let index = 0; index < DEFINITIONS.length; index += 1) {
-    const [, table, allowedColumns] = DEFINITIONS[index]
-    const values = result.valueRanges?.[index]?.values || []
+  for (const [title, table, allowedColumns] of DEFINITIONS) {
+    const values = result.datasets?.find((dataset) => dataset.title === title)?.values || []
     if (values.length < 2) continue
     const headers = values[0]
-    const rows = values.slice(1).map((cells) => Object.fromEntries(headers.map((column, cellIndex) => [column, decodeCell(column, cells[cellIndex])]))).map((row) => {
+    const rows = values.slice(1).map((cells) => Object.fromEntries(headers.map((column, index) => [column, decodeCell(column, cells[index])]))).map((row) => {
       const clean = { user_id: userId }
       for (const column of allowedColumns) if (row[column] != null && row[column] !== '') clean[column] = row[column]
       if (!clean.id) delete clean.id
@@ -101,10 +77,9 @@ export default async function handler(request, response) {
     if (userError || !user) return response.status(401).json({ error: 'Invalid session.' })
     const spreadsheetId = String(request.body?.spreadsheetId || '').trim()
     if (!spreadsheetId) return response.status(400).json({ error: 'Spreadsheet ID is required.' })
-    const googleToken = await googleAccessToken()
-    const syncResult = request.body.direction === 'pull' ? await pullFromSheet(supabase, googleToken, spreadsheetId, user.id) : await pushToSheet(supabase, googleToken, spreadsheetId, user.id)
+    const syncResult = request.body.direction === 'pull' ? await pullFromSheet(supabase, spreadsheetId, user.id) : await pushToSheet(supabase, spreadsheetId, user.id)
     await supabase.from('user_settings').upsert({ user_id: user.id, google_sheet_id: spreadsheetId, google_sheet_last_sync_at: new Date().toISOString(), updated_at: new Date().toISOString() }, { onConflict: 'user_id' })
-    return response.status(200).json({ ok: true, serviceAccountEmail: process.env.GOOGLE_SERVICE_ACCOUNT_EMAIL, ...syncResult })
+    return response.status(200).json({ ok: true, ...syncResult })
   } catch (error) {
     return response.status(500).json({ error: error.message || 'Google Sheets sync failed.' })
   }

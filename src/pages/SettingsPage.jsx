@@ -272,7 +272,7 @@ export default function SettingsPage() {
                 <Button variant="secondary" disabled={busy} onClick={() => syncGoogleSheet('pull')}>Pull from Sheet</Button>
                 <Button disabled={busy} onClick={() => syncGoogleSheet('push')}>Push to Sheet</Button>
               </div>
-              <p className="mt-3 text-xs text-stone-500">Share the spreadsheet with the configured Google service-account email. Pulling never deletes app rows; it updates matching IDs and creates rows with blank IDs.</p>
+              <p className="mt-3 text-xs text-stone-500">Connect the paste-ready Apps Script web app from the setup guide. Pulling never deletes app rows; it updates matching IDs and creates rows with blank IDs.</p>
               {preferences.googleSheetLastSyncAt && <p className="mt-2 text-xs font-medium text-green-700">Last synchronized {new Date(preferences.googleSheetLastSyncAt).toLocaleString()}</p>}
             </Card>
             <Card>

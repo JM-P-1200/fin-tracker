@@ -1,23 +1,49 @@
-# Google Sheets synchronization
+# Easy Google Sheets synchronization
 
-Steward Financing uses a server-side Google service account. The private key is never shipped to the browser.
+No Google Cloud project, service account, API key, or OAuth configuration is required.
 
-1. In Google Cloud, enable the Google Sheets API and create a service account.
-2. Create a JSON key for that service account.
-3. Add these production environment variables in Vercel:
-   - `GOOGLE_SERVICE_ACCOUNT_EMAIL`
-   - `GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY` (keep the `\n` line breaks)
-4. Create a Google spreadsheet and share it as **Editor** with the service-account email.
-5. Copy the spreadsheet ID from `https://docs.google.com/spreadsheets/d/SPREADSHEET_ID/edit`.
-6. In Steward Financing, open **Finance Settings → Google Sheets synchronization**, paste the ID, then use **Push to Sheet** once to create/populate the managed tabs.
+## 1. Create the Google Sheet
+
+Create or open the spreadsheet you want Steward Financing to synchronize with. Copy its ID from:
+
+`https://docs.google.com/spreadsheets/d/SPREADSHEET_ID/edit`
+
+## 2. Add the supplied script
+
+1. In the spreadsheet, select **Extensions → Apps Script**.
+2. Delete the example code in the editor.
+3. Open [`google-apps-script/Code.gs`](google-apps-script/Code.gs) from this repository and copy its complete contents into the Apps Script editor.
+4. Replace `REPLACE_WITH_A_LONG_RANDOM_SECRET` with a private phrase of at least 32 characters.
+5. Save the script.
+
+## 3. Deploy the script
+
+1. Select **Deploy → New deployment**.
+2. Select **Web app**.
+3. Set **Execute as** to **Me**.
+4. Set **Who has access** to **Anyone**.
+5. Select **Deploy**, approve Google's permission prompt, and copy the `/exec` web-app URL.
+
+## 4. Configure Vercel
+
+Add these environment variables to the Vercel project:
+
+- `GOOGLE_APPS_SCRIPT_URL` — the `/exec` deployment URL.
+- `GOOGLE_APPS_SCRIPT_SECRET` — exactly the same private phrase used in `Code.gs`.
+
+Redeploy the application after adding the variables.
+
+## 5. Connect Steward Financing
+
+1. Open **Finance Settings → Google Sheets synchronization**.
+2. Paste the spreadsheet ID.
+3. Use **Push to Sheet** once. The script creates and formats all managed tabs.
 
 ## Sync rules
 
-- **Push to Sheet** replaces the managed tabs with the current app data.
-- **Pull from Sheet** updates rows with matching database IDs and inserts rows whose ID is blank.
-- Pull never deletes app rows. Archive a person in the app instead of deleting their spreadsheet row.
-- Keep IDs unchanged when editing existing rows.
-- Pull projects, people, and receipts before their dependent transactions; the connector already processes tabs in a safe order.
+- **Push to Sheet** replaces the managed tabs with current app data.
+- **Pull from Sheet** updates matching database IDs and inserts rows with blank IDs.
+- Pull never deletes app records.
+- Keep database IDs unchanged when editing existing rows.
+- Archive members in Steward Financing instead of deleting spreadsheet rows.
 - Make a backup before large spreadsheet edits.
-
-The integration intentionally uses explicit push/pull controls. This makes conflicts visible and prevents a spreadsheet edit from silently overwriting newer app data.
