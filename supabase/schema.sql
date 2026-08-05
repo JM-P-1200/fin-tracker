@@ -22,6 +22,7 @@ create table if not exists public.people (
   can_add_expenses boolean not null default true,
   can_manage_people boolean not null default false,
   can_scan_receipts boolean not null default false,
+  archived_at timestamptz,
   created_at  timestamptz not null default now()
 );
 
@@ -34,7 +35,56 @@ create table if not exists public.user_settings (
   ],
   subcategories jsonb not null default '{}'::jsonb,
   hide_money_on_hand boolean not null default false,
+  google_sheet_id text,
+  google_sheet_last_sync_at timestamptz,
   updated_at timestamptz not null default now()
+);
+
+-- Normalized category catalog used by every expense form.
+create table if not exists public.finance_categories (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references auth.users (id) on delete cascade,
+  name text not null,
+  active boolean not null default true,
+  sort_order integer not null default 0,
+  created_at timestamptz not null default now(),
+  unique (user_id, name)
+);
+create table if not exists public.finance_subcategories (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references auth.users (id) on delete cascade,
+  category_id uuid not null references public.finance_categories (id) on delete cascade,
+  name text not null,
+  active boolean not null default true,
+  sort_order integer not null default 0,
+  created_at timestamptz not null default now(),
+  unique (category_id, name)
+);
+
+-- Projects group delegated budgets without changing the underlying handout and
+-- expense history. Allocations are commitments; handouts remain actual cash transfers.
+create table if not exists public.finance_projects (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references auth.users (id) on delete cascade,
+  name text not null,
+  description text,
+  budget numeric(14, 2) not null default 0 check (budget >= 0),
+  status text not null default 'active' check (status in ('active', 'completed', 'archived')),
+  start_date date,
+  end_date date,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+create table if not exists public.project_allocations (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references auth.users (id) on delete cascade,
+  project_id uuid not null references public.finance_projects (id) on delete cascade,
+  person_id uuid not null references public.people (id) on delete restrict,
+  amount numeric(14, 2) not null check (amount > 0),
+  note text,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  unique (project_id, person_id)
 );
 
 -- Shared management links. These point to the existing person row, so enabling
@@ -119,6 +169,23 @@ create index if not exists idx_people_user          on public.people (user_id);
 create unique index if not exists idx_people_managers_email
   on public.people_managers (person_id, manager_email);
 create index if not exists idx_people_managers_user on public.people_managers (manager_user_id);
+create index if not exists idx_projects_user on public.finance_projects (user_id, status);
+create index if not exists idx_allocations_project on public.project_allocations (project_id, person_id);
+
+-- Migrate existing array/json presets into the normalized catalog without
+-- changing any category text already stored on historical expenses.
+insert into public.finance_categories (user_id, name, sort_order)
+select settings.user_id, category.name, (category.ordinality - 1)::integer
+from public.user_settings settings
+cross join lateral unnest(settings.categories) with ordinality as category(name, ordinality)
+on conflict (user_id, name) do nothing;
+
+insert into public.finance_subcategories (user_id, category_id, name, sort_order)
+select settings.user_id, category.id, subcategory.name, (subcategory.ordinality - 1)::integer
+from public.user_settings settings
+join public.finance_categories category on category.user_id = settings.user_id
+cross join lateral jsonb_array_elements_text(coalesce(settings.subcategories -> category.name, '[]'::jsonb)) with ordinality as subcategory(name, ordinality)
+on conflict (category_id, name) do nothing;
 -- Safe to re-run on projects created with an earlier version of this schema.
 alter table public.people add column if not exists account_email text;
 alter table public.people add column if not exists account_user_id uuid references auth.users (id) on delete set null;
@@ -131,6 +198,7 @@ alter table public.people add column if not exists can_view_expenses boolean not
 alter table public.people add column if not exists can_add_expenses boolean not null default true;
 alter table public.people add column if not exists can_manage_people boolean not null default false;
 alter table public.people add column if not exists can_scan_receipts boolean not null default false;
+alter table public.people add column if not exists archived_at timestamptz;
 alter table public.transactions add column if not exists subcategories text[] not null default '{}';
 alter table public.transactions add column if not exists subcategory_breakdown jsonb not null default '[]'::jsonb;
 alter table public.receipts add column if not exists subcategories text[] not null default '{}';
@@ -140,6 +208,12 @@ alter table public.person_expenses add column if not exists subcategories text[]
 alter table public.person_expenses add column if not exists subcategory_breakdown jsonb not null default '[]'::jsonb;
 alter table public.person_expenses add column if not exists receipt_id uuid references public.receipts (id) on delete cascade;
 alter table public.user_settings add column if not exists hide_money_on_hand boolean not null default false;
+alter table public.user_settings add column if not exists google_sheet_id text;
+alter table public.user_settings add column if not exists google_sheet_last_sync_at timestamptz;
+alter table public.handouts add column if not exists project_id uuid references public.finance_projects (id) on delete set null;
+alter table public.person_expenses add column if not exists project_id uuid references public.finance_projects (id) on delete set null;
+alter table public.receipts add column if not exists project_id uuid references public.finance_projects (id) on delete set null;
+alter table public.transactions add column if not exists project_id uuid references public.finance_projects (id) on delete set null;
 create unique index if not exists idx_people_account_email
   on public.people (lower(account_email)) where account_email is not null and access_enabled;
 
@@ -154,6 +228,26 @@ alter table public.handouts        enable row level security;
 alter table public.person_expenses enable row level security;
 alter table public.user_settings   enable row level security;
 alter table public.people_managers enable row level security;
+alter table public.finance_categories enable row level security;
+alter table public.finance_subcategories enable row level security;
+alter table public.finance_projects enable row level security;
+alter table public.project_allocations enable row level security;
+
+do $$
+declare t text;
+begin
+  foreach t in array array['finance_categories', 'finance_subcategories', 'finance_projects', 'project_allocations']
+  loop
+    execute format('drop policy if exists "own rows select" on public.%I', t);
+    execute format('drop policy if exists "own rows insert" on public.%I', t);
+    execute format('drop policy if exists "own rows update" on public.%I', t);
+    execute format('drop policy if exists "own rows delete" on public.%I', t);
+    execute format('create policy "own rows select" on public.%I for select using (auth.uid() = user_id)', t);
+    execute format('create policy "own rows insert" on public.%I for insert with check (auth.uid() = user_id)', t);
+    execute format('create policy "own rows update" on public.%I for update using (auth.uid() = user_id) with check (auth.uid() = user_id)', t);
+    execute format('create policy "own rows delete" on public.%I for delete using (auth.uid() = user_id)', t);
+  end loop;
+end $$;
 
 -- Security-definer helper avoids recursive RLS checks when shared rows query
 -- people_managers from policies on people and their financial records.
@@ -291,6 +385,19 @@ create policy "linked person settings select" on public.user_settings for select
   using (exists (
     select 1 from public.people p
     where p.user_id = user_settings.user_id and p.account_user_id = auth.uid()
+  ));
+
+drop policy if exists "linked person catalog select" on public.finance_categories;
+drop policy if exists "linked person catalog select" on public.finance_subcategories;
+create policy "linked person catalog select" on public.finance_categories for select
+  using (exists (
+    select 1 from public.people p
+    where p.user_id = finance_categories.user_id and p.account_user_id = auth.uid()
+  ));
+create policy "linked person catalog select" on public.finance_subcategories for select
+  using (exists (
+    select 1 from public.people p
+    where p.user_id = finance_subcategories.user_id and p.account_user_id = auth.uid()
   ));
 
 -- Called after login/signup. It links a person's auth account to the access

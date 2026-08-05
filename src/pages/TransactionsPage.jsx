@@ -9,6 +9,7 @@ import {
 import CategoryFields, {
   categoryFormDefaults, cleanSubcategories, cleanSubcategoryBreakdown, resolveCategory,
 } from '../components/CategoryFields'
+import ProjectField from '../components/ProjectField'
 
 const TYPE_LABEL = {
   cash_in: { text: 'Cash in', cls: 'bg-green-100 text-green-800' },
@@ -22,6 +23,7 @@ const emptyForm = (type) => ({
   date: todayISO(),
   ...categoryFormDefaults(type === 'expense' ? DEFAULT_CATEGORIES[0] : ''),
   description: '',
+  project_id: '',
 })
 
 export default function TransactionsPage() {
@@ -61,6 +63,7 @@ export default function TransactionsPage() {
       subcategories: form.type === 'expense' ? cleanSubcategories(form) : [],
       subcategory_breakdown: form.type === 'expense' ? cleanSubcategoryBreakdown(form) : [],
       description: form.description.trim() || null,
+      project_id: form.project_id || null,
     })
     setBusy(false)
     if (err) return setError(err.message)
@@ -201,6 +204,7 @@ export default function TransactionsPage() {
               />
             </Field>
             {form.type === 'expense' && <CategoryFields value={form} onChange={setForm} />}
+            <ProjectField value={form.project_id} onChange={(project_id) => setForm({ ...form, project_id })} />
             <Field label="Description (optional)">
               <input
                 className={inputClass}

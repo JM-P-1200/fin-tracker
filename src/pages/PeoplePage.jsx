@@ -8,9 +8,11 @@ import {
 } from '../components/ui'
 
 export default function PeoplePage() {
-  const { totals, peopleManagers, refresh, userId, preferences } = useData()
+  const { totals, peopleManagers, projects, refresh, userId, preferences } = useData()
   const managedIds = new Set(peopleManagers.filter((link) => link.manager_user_id === userId && link.active).map((link) => link.person_id))
-  const visiblePeople = totals.perPerson.filter((person) => person.user_id === userId || managedIds.has(person.id))
+  const managedPeople = totals.perPerson.filter((person) => person.user_id === userId || managedIds.has(person.id))
+  const [showArchived, setShowArchived] = useState(false)
+  const visiblePeople = managedPeople.filter((person) => showArchived ? person.archived_at : !person.archived_at)
   const [error, setError] = useState(null)
   const [adding, setAdding] = useState(false)
   const [name, setName] = useState('')
@@ -23,6 +25,7 @@ export default function PeoplePage() {
   const [amount, setAmount] = useState('')
   const [date, setDate] = useState(todayISO())
   const [handoutNote, setHandoutNote] = useState('')
+  const [projectId, setProjectId] = useState('')
   const [busy, setBusy] = useState(false)
 
   async function addPerson(e) {
@@ -76,6 +79,7 @@ export default function PeoplePage() {
       person_id: handoutFor.id,
       amount: Number(amount),
       date,
+      project_id: projectId || null,
       note: handoutNote.trim() || null,
     })
     setBusy(false)
@@ -83,7 +87,17 @@ export default function PeoplePage() {
     setHandoutFor(null)
     setAmount('')
     setHandoutNote('')
+    setProjectId('')
     refresh()
+  }
+
+  async function restorePerson(person) {
+    setBusy(true)
+    setError(null)
+    const { error: restoreError } = await supabase.from('people').update({ archived_at: null }).eq('id', person.id)
+    setBusy(false)
+    if (restoreError) return setError(restoreError.message)
+    await refresh()
   }
 
   return (
@@ -91,13 +105,13 @@ export default function PeoplePage() {
       <PageHeader
         title="People"
         subtitle="Track money you hand to others — how much they got, spent, and still hold."
-        action={<Button onClick={() => setAdding(true)}>+ Add person</Button>}
+        action={<div className="flex gap-2"><Button variant="secondary" onClick={() => setShowArchived((value) => !value)}>{showArchived ? 'Active people' : `Archived (${managedPeople.filter((person) => person.archived_at).length})`}</Button><Button onClick={() => setAdding(true)}>+ Add person</Button></div>}
       />
       <ErrorNote>{error}</ErrorNote>
 
       {visiblePeople.length === 0 ? (
         <EmptyState>
-          No people yet. Add the person you hand money to, then record each handout.
+          {showArchived ? 'No archived people.' : 'No active people yet. Add the person you hand money to, then record each handout.'}
         </EmptyState>
       ) : (
         <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
@@ -113,9 +127,7 @@ export default function PeoplePage() {
                   {p.user_id !== userId && <div className="mt-1 inline-flex rounded-full bg-violet-100 px-2 py-0.5 text-[10px] font-bold text-violet-700">Co-managed</div>}
                   <div className="text-[11px] text-stone-400">Added {new Date(p.created_at).toLocaleString()}</div>
                 </div>
-                <Button variant="secondary" onClick={() => { setHandoutFor(p); setDate(todayISO()) }}>
-                  Give money
-                </Button>
+                {p.archived_at ? <Button variant="secondary" disabled={busy} onClick={() => restorePerson(p)}>Restore</Button> : <Button variant="secondary" onClick={() => { setHandoutFor(p); setDate(todayISO()) }}>Give money</Button>}
               </div>
               <dl className="mt-4 grid grid-cols-3 gap-2 text-sm">
                 <div>
@@ -139,15 +151,15 @@ export default function PeoplePage() {
               >
                 View history →
               </Link>
-              <button
+              {!p.archived_at && <button
                 onClick={() => setManaging({ ...p, originalEmail: p.account_email })}
                 className="ml-3 text-sm text-sky-700 underline-offset-2 hover:underline"
               >
                 Manage access
-              </button>
-              <Link to={`/receipts?person=${p.id}`} className="ml-3 text-sm text-blue-700 underline-offset-2 hover:underline">
+              </button>}
+              {!p.archived_at && <Link to={`/receipts?person=${p.id}`} className="ml-3 text-sm text-blue-700 underline-offset-2 hover:underline">
                 Scan receipt
-              </Link>
+              </Link>}
             </Card>
           ))}
         </div>
@@ -172,6 +184,12 @@ export default function PeoplePage() {
                 onChange={(e) => setNote(e.target.value)}
                 placeholder="e.g. weekly market budget"
               />
+            </Field>
+            <Field label="Project / management allocation (optional)">
+              <select className={inputClass} value={projectId} onChange={(e) => setProjectId(e.target.value)}>
+                <option value="">No project</option>
+                {projects.filter((project) => project.status === 'active').map((project) => <option key={project.id} value={project.id}>{project.name}</option>)}
+              </select>
             </Field>
             <Field label="Position">
               <input className={inputClass} required value={position} onChange={(e) => setPosition(e.target.value)} placeholder="e.g. Staff, Family member, Manager" />

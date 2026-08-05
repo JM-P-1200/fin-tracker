@@ -20,6 +20,8 @@ export function DataProvider({ children }) {
     handouts: [],
     personExpenses: [],
     peopleManagers: [],
+    projects: [],
+    projectAllocations: [],
     settings: { categories: DEFAULT_CATEGORIES, subcategories: {} },
     preferences: { hideMoneyOnHand: false },
   })
@@ -33,27 +35,38 @@ export function DataProvider({ children }) {
       // the function yet, so data loading remains the source of truth.
       await supabase.rpc('link_my_person_access')
       await supabase.rpc('link_my_people_management')
-      const [transactions, receipts, people, handouts, personExpenses, peopleManagers] = await Promise.all([
+      const [transactions, receipts, people, handouts, personExpenses, peopleManagers, projects, projectAllocations] = await Promise.all([
         supabase.from('transactions').select('*').order('date', { ascending: false }).order('created_at', { ascending: false }),
         supabase.from('receipts').select('*').order('receipt_date', { ascending: false }),
         supabase.from('people').select('*').order('name'),
         supabase.from('handouts').select('*').order('date', { ascending: false }),
         supabase.from('person_expenses').select('*').order('date', { ascending: false }),
         supabase.from('people_managers').select('*').order('created_at'),
+        supabase.from('finance_projects').select('*').order('created_at', { ascending: false }),
+        supabase.from('project_allocations').select('*').order('created_at', { ascending: false }),
       ])
-      const firstError = [transactions, receipts, people, handouts, personExpenses, peopleManagers]
+      const firstError = [transactions, receipts, people, handouts, personExpenses, peopleManagers, projects, projectAllocations]
         .find((r) => r.error)?.error
       if (firstError) throw firstError
       const managedPerson = people.data.find(
         (person) => person.account_user_id === userId && person.user_id !== userId,
       ) || null
       const settingsOwnerId = managedPerson?.is_admin ? userId : managedPerson?.user_id || userId
-      const [settingsResponse, preferencesResponse] = await Promise.all([
+      const [settingsResponse, preferencesResponse, categoriesResponse, subcategoriesResponse] = await Promise.all([
         supabase.from('user_settings').select('categories, subcategories').eq('user_id', settingsOwnerId).maybeSingle(),
-        supabase.from('user_settings').select('hide_money_on_hand').eq('user_id', userId).maybeSingle(),
+        supabase.from('user_settings').select('hide_money_on_hand, google_sheet_id, google_sheet_last_sync_at').eq('user_id', userId).maybeSingle(),
+        supabase.from('finance_categories').select('*').eq('user_id', settingsOwnerId).eq('active', true).order('sort_order').order('name'),
+        supabase.from('finance_subcategories').select('*').eq('user_id', settingsOwnerId).eq('active', true).order('sort_order').order('name'),
       ])
       if (settingsResponse.error) throw settingsResponse.error
       if (preferencesResponse.error) throw preferencesResponse.error
+      if (categoriesResponse.error) throw categoriesResponse.error
+      if (subcategoriesResponse.error) throw subcategoriesResponse.error
+      const normalizedCategories = categoriesResponse.data || []
+      const normalizedSubcategories = Object.fromEntries(normalizedCategories.map((category) => [
+        category.name,
+        (subcategoriesResponse.data || []).filter((item) => item.category_id === category.id).map((item) => item.name),
+      ]))
       setState({
         loading: false,
         error: null,
@@ -63,8 +76,14 @@ export function DataProvider({ children }) {
         handouts: handouts.data,
         personExpenses: personExpenses.data,
         peopleManagers: peopleManagers.data,
-        settings: settingsResponse.data || { categories: DEFAULT_CATEGORIES, subcategories: {} },
-        preferences: { hideMoneyOnHand: preferencesResponse.data?.hide_money_on_hand || false },
+        projects: projects.data,
+        projectAllocations: projectAllocations.data,
+        settings: normalizedCategories.length ? { categories: normalizedCategories.map((category) => category.name), subcategories: normalizedSubcategories } : settingsResponse.data || { categories: DEFAULT_CATEGORIES, subcategories: {} },
+        preferences: {
+          hideMoneyOnHand: preferencesResponse.data?.hide_money_on_hand || false,
+          googleSheetId: preferencesResponse.data?.google_sheet_id || '',
+          googleSheetLastSyncAt: preferencesResponse.data?.google_sheet_last_sync_at || null,
+        },
       })
     } catch (err) {
       setState((s) => ({ ...s, loading: false, error: err.message || 'Failed to load data' }))

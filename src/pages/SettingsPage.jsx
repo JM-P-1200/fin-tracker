@@ -39,6 +39,7 @@ export default function SettingsPage() {
   const [notice, setNotice] = useState(null)
   const [busy, setBusy] = useState(false)
   const [managerEmails, setManagerEmails] = useState({})
+  const [spreadsheetId, setSpreadsheetId] = useState('')
 
   useEffect(() => {
     const managedIds = new Set(peopleManagers.filter((link) => link.manager_user_id === userId && link.active).map((link) => link.person_id))
@@ -49,6 +50,8 @@ export default function SettingsPage() {
     setCategories(settings.categories || [])
     setSubcategories(settings.subcategories || {})
   }, [settings])
+
+  useEffect(() => { setSpreadsheetId(preferences.googleSheetId || '') }, [preferences.googleSheetId])
 
   function updateAccess(id, field, value) {
     setAccessRows((rows) => rows.map((row) => row.id === id ? { ...row, [field]: value } : row))
@@ -137,14 +140,28 @@ export default function SettingsPage() {
       category,
       [...new Set((subcategories[category] || []).map((item) => item.trim()).filter(Boolean))],
     ]))
+    const cleanedCategories = [...new Set(categories.map((category) => category.trim()).filter(Boolean))]
     const { error: saveError } = await supabase.from('user_settings').upsert({
       user_id: userId,
-      categories: [...new Set(categories.map((category) => category.trim()).filter(Boolean))],
+      categories: cleanedCategories,
       subcategories: cleanedSubcategories,
       updated_at: new Date().toISOString(),
     })
+    if (saveError) { setBusy(false); return setError(saveError.message) }
+    const { error: clearError } = await supabase.from('finance_categories').delete().eq('user_id', userId)
+    if (clearError) { setBusy(false); return setError(clearError.message) }
+    const { data: savedCategories, error: categoryError } = await supabase.from('finance_categories').insert(
+      cleanedCategories.map((name, index) => ({ user_id: userId, name, sort_order: index })),
+    ).select('id, name')
+    if (categoryError) { setBusy(false); return setError(categoryError.message) }
+    const subcategoryRows = savedCategories.flatMap((category) => (cleanedSubcategories[category.name] || []).map((name, index) => ({
+      user_id: userId, category_id: category.id, name, sort_order: index,
+    })))
+    if (subcategoryRows.length) {
+      const { error: subcategoryError } = await supabase.from('finance_subcategories').insert(subcategoryRows)
+      if (subcategoryError) { setBusy(false); return setError(subcategoryError.message) }
+    }
     setBusy(false)
-    if (saveError) return setError(saveError.message)
     await refresh()
     setNotice('Category presets saved.')
   }
@@ -180,6 +197,22 @@ export default function SettingsPage() {
 
   async function signOut() {
     await supabase.auth.signOut()
+  }
+
+  async function syncGoogleSheet(direction) {
+    if (!spreadsheetId.trim()) return setError('Enter the Google spreadsheet ID first.')
+    setBusy(true); setError(null); setNotice(null)
+    try {
+      const response = await fetch('/api/google-sheets', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', authorization: `Bearer ${session.access_token}` },
+        body: JSON.stringify({ spreadsheetId: spreadsheetId.trim(), direction }),
+      })
+      const result = await response.json()
+      if (!response.ok) throw new Error(result.error || 'Google Sheets sync failed.')
+      await refresh()
+      setNotice(direction === 'pull' ? `Imported ${result.importedRows || 0} rows from Google Sheets.` : 'Google Sheets updated from Steward Financing.')
+    } catch (syncError) { setError(syncError.message) } finally { setBusy(false) }
   }
 
   return (
@@ -231,6 +264,17 @@ export default function SettingsPage() {
         )}
         {(!isManagedUser || isDelegatedAdmin) && (
           <>
+            <Card>
+              <h2 className="text-lg font-bold">Google Sheets synchronization</h2>
+              <p className="mt-1 text-sm text-stone-500">Two-way manual sync keeps edits deliberate: push app data to the sheet, or pull reviewed sheet edits into the app.</p>
+              <div className="mt-4 grid max-w-3xl gap-3 sm:grid-cols-[1fr_auto_auto] sm:items-end">
+                <Field label="Spreadsheet ID"><input className={inputClass} value={spreadsheetId} onChange={(event) => setSpreadsheetId(event.target.value)} placeholder="From docs.google.com/spreadsheets/d/SPREADSHEET_ID" /></Field>
+                <Button variant="secondary" disabled={busy} onClick={() => syncGoogleSheet('pull')}>Pull from Sheet</Button>
+                <Button disabled={busy} onClick={() => syncGoogleSheet('push')}>Push to Sheet</Button>
+              </div>
+              <p className="mt-3 text-xs text-stone-500">Share the spreadsheet with the configured Google service-account email. Pulling never deletes app rows; it updates matching IDs and creates rows with blank IDs.</p>
+              {preferences.googleSheetLastSyncAt && <p className="mt-2 text-xs font-medium text-green-700">Last synchronized {new Date(preferences.googleSheetLastSyncAt).toLocaleString()}</p>}
+            </Card>
             <Card>
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div><h2 className="text-lg font-bold">People access</h2><p className="mt-1 text-sm text-stone-500">Create or link finance accounts, control access, and appoint Finance Superadmins.</p></div>

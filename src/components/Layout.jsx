@@ -11,6 +11,7 @@ const DESKTOP_NAV = [
   { to: '/receipts', label: 'Receipts', icon: 'receipt' },
   { to: '/people', label: 'People', icon: 'people' },
   { to: '/transactions', label: 'Cash In / Out', icon: 'money' },
+  { to: '/projects', label: 'Projects', icon: 'file' },
   { to: '/import-export', label: 'Import / Export', icon: 'file' },
   { to: '/coming-soon', label: 'Coming Soon', icon: 'spark' },
   { to: '/finance-settings', label: 'Finance settings', icon: 'settings' },

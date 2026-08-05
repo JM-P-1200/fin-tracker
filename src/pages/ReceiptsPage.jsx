@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { supabase, RECEIPTS_BUCKET } from '../lib/supabase'
 import { useData } from '../context/DataContext'
-import { scanReceipt } from '../lib/ocr'
+import { scanReceipt, optimizeReceiptImage } from '../lib/ocr'
 import { formatMoney, formatDate, todayISO, DEFAULT_CATEGORIES } from '../lib/format'
 import {
   PageHeader, Card, Button, Field, inputClass, Modal, EmptyState, ErrorNote,
@@ -10,6 +10,7 @@ import {
 import CategoryFields, {
   categoryFormDefaults, cleanSubcategories, cleanSubcategoryBreakdown, resolveCategory,
 } from '../components/CategoryFields'
+import ProjectField from '../components/ProjectField'
 
 const emptyDraft = () => ({
   vendor: '',
@@ -18,6 +19,7 @@ const emptyDraft = () => ({
   ...categoryFormDefaults(DEFAULT_CATEGORIES[0]),
   items: [],
   ocr_text: null,
+  project_id: '',
 })
 
 export default function ReceiptsPage() {
@@ -39,10 +41,11 @@ export default function ReceiptsPage() {
     e.target.value = ''
     if (!picked) return
     setError(null)
-    setFile(picked)
     setScanning(true)
     try {
-      const { text, parsed } = await scanReceipt(picked)
+      const optimized = await optimizeReceiptImage(picked)
+      setFile(optimized)
+      const { text, parsed } = await scanReceipt(optimized)
       setDraft({
         vendor: parsed.vendor || '',
         receipt_date: parsed.date || todayISO(),
@@ -50,6 +53,7 @@ export default function ReceiptsPage() {
         ...categoryFormDefaults(DEFAULT_CATEGORIES[0]),
         items: parsed.items,
         ocr_text: text,
+        project_id: '',
         person_id: isManagedUser ? managedPerson?.id || '' : requestedPersonId || '',
       })
     } catch (err) {
@@ -95,6 +99,7 @@ export default function ReceiptsPage() {
           subcategories: cleanSubcategories(draft),
           subcategory_breakdown: cleanSubcategoryBreakdown(draft),
           person_id: draft.person_id || null,
+          project_id: draft.project_id || null,
           image_path: imagePath,
           items: draft.items,
           ocr_text: draft.ocr_text,
@@ -113,6 +118,7 @@ export default function ReceiptsPage() {
         subcategory_breakdown: cleanSubcategoryBreakdown(draft),
         date: draft.receipt_date,
         receipt_id: receipt.id,
+        project_id: draft.project_id || null,
       }
       const { error: tErr } = draft.person_id
         ? await supabase.from('person_expenses').insert({ ...expenseRecord, person_id: draft.person_id })
@@ -295,6 +301,7 @@ export default function ReceiptsPage() {
           <div className="mt-3">
             <CategoryFields value={draft} onChange={setDraft} />
           </div>
+          <div className="mt-3"><ProjectField value={draft.project_id} onChange={(project_id) => setDraft({ ...draft, project_id })} /></div>
 
           <div className="mt-4">
             <div className="mb-1 flex items-center justify-between">

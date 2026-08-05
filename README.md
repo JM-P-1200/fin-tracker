@@ -1,5 +1,7 @@
 # Steward Financing
 
+For Google Sheets two-way synchronization setup, see [GOOGLE_SHEETS_SETUP.md](GOOGLE_SHEETS_SETUP.md).
+
 A personal finance web app for tracking **receipts, allowances, and money on hand**.
 
 Built with **React + Vite + Tailwind CSS**, backed by **Supabase** (Postgres, Auth,

@@ -10,17 +10,18 @@ import {
 import CategoryFields, {
   categoryFormDefaults, cleanSubcategories, cleanSubcategoryBreakdown, resolveCategory,
 } from '../components/CategoryFields'
+import ProjectField from '../components/ProjectField'
 
 export default function PersonDetailPage() {
   const { id } = useParams()
   const navigate = useNavigate()
   const [searchParams, setSearchParams] = useSearchParams()
-  const { totals, handouts, personExpenses, refresh, isManagedUser, access } = useData()
+  const { totals, handouts, personExpenses, refresh, userId, isManagedUser, access } = useData()
   const person = totals.perPerson.find((p) => p.id === id)
   const [error, setError] = useState(null)
   const [addingExpense, setAddingExpense] = useState(false)
   const [form, setForm] = useState({
-    amount: '', date: todayISO(), description: '', ...categoryFormDefaults(DEFAULT_CATEGORIES[0]),
+    amount: '', date: todayISO(), description: '', project_id: '', ...categoryFormDefaults(DEFAULT_CATEGORIES[0]),
   })
   const [busy, setBusy] = useState(false)
 
@@ -73,12 +74,13 @@ export default function PersonDetailPage() {
       subcategories: cleanSubcategories(form),
       subcategory_breakdown: cleanSubcategoryBreakdown(form),
       description: form.description.trim() || null,
+      project_id: form.project_id || null,
     })
     setBusy(false)
     if (err) return setError(err.message)
     setAddingExpense(false)
     setForm({
-      amount: '', date: todayISO(), description: '', ...categoryFormDefaults(DEFAULT_CATEGORIES[0]),
+      amount: '', date: todayISO(), description: '', project_id: '', ...categoryFormDefaults(DEFAULT_CATEGORIES[0]),
     })
     refresh()
   }
@@ -92,8 +94,15 @@ export default function PersonDetailPage() {
   }
 
   async function removePerson() {
-    if (!window.confirm(`Delete ${person.name} and all their handouts and expenses?`)) return
-    const { error: err } = await supabase.from('people').delete().eq('id', id)
+    const isZero = Math.abs(Number(person.balance)) < 0.005
+    const message = isZero
+      ? `Delete ${person.name} permanently? Their balance is zero, so their related records will also be deleted.`
+      : `Archive ${person.name}? Their ${formatMoney(person.balance)} balance and all history will be preserved.`
+    if (!window.confirm(message)) return
+    const operation = isZero
+      ? supabase.from('people').delete().eq('id', id)
+      : supabase.from('people').update({ archived_at: new Date().toISOString(), access_enabled: false }).eq('id', id)
+    const { error: err } = await operation
     if (err) return setError(err.message)
     navigate('/people')
     refresh()
@@ -108,7 +117,7 @@ export default function PersonDetailPage() {
           <div className="flex gap-2">
             {(!isManagedUser || (access.enabled && access.addExpenses)) && <Button onClick={() => setAddingExpense(true)}>+ Record their expense</Button>}
             {(!isManagedUser || access.scanReceipts) && <Link to={`/receipts?person=${person.id}`}><Button variant="secondary">Scan receipt</Button></Link>}
-            {!isManagedUser && <Button variant="danger" onClick={removePerson}>Delete person</Button>}
+            {person.user_id === userId && <Button variant="danger" onClick={removePerson}>{Math.abs(Number(person.balance)) < 0.005 ? 'Delete person' : 'Archive person'}</Button>}
           </div>
         }
       />
@@ -206,6 +215,7 @@ export default function PersonDetailPage() {
               />
             </Field>
             <CategoryFields value={form} onChange={setForm} />
+            <ProjectField value={form.project_id} onChange={(project_id) => setForm({ ...form, project_id })} />
             <Field label="What was it for? (optional)">
               <input
                 className={inputClass} value={form.description}

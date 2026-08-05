@@ -14,6 +14,7 @@ import ImportExportPage from './pages/ImportExportPage'
 import ComingSoonPage from './pages/ComingSoonPage'
 import SettingsPage from './pages/SettingsPage'
 import ResetPasswordPage from './pages/ResetPasswordPage'
+import ProjectsPage from './pages/ProjectsPage'
 
 function SetupNotice() {
   return (
@@ -70,6 +71,7 @@ function AuthenticatedRoutes() {
         {(!isManagedUser || (isDelegatedAdmin && access.enabled)) && <Route path="/people" element={<PeoplePage />} />}
         <Route path="/people/:id" element={<PersonDetailPage />} />
         {!isManagedUser && <Route path="/transactions" element={<TransactionsPage />} />}
+        {!isManagedUser && <Route path="/projects" element={<ProjectsPage />} />}
         {!isManagedUser && <Route path="/import-export" element={<ImportExportPage />} />}
         {!isManagedUser && <Route path="/coming-soon" element={<ComingSoonPage />} />}
         <Route path="/finance-settings" element={<SettingsPage />} />
